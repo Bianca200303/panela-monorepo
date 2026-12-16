@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx'
 import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
 import { loadLimpiezaGeneralAreas } from '@panela/core/lib/formConfig'
-import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, daysInMonth, monthsBetween, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, daysInMonth, monthsBetween, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 
 export const FORMAT_TITLE_LIMPIEZA_GENERAL = 'CONTROL DE LIMPIEZA'
 
@@ -11,7 +11,7 @@ export const FORMAT_TITLE_LIMPIEZA_GENERAL = 'CONTROL DE LIMPIEZA'
 // solo registro lo que en Norandino son dos controles separados (Limpieza
 // de Ambientes + Limpieza de Equipos), porque el papel real de CAES mezcla
 // superficies físicas y equipos puntuales bajo la misma área. Áreas/ítems
-// salen de form_configurations, ver loadLimpiezaGeneralAreas(COOPERATIVE) en
+// salen de listasControles.js de esta app, ver loadLimpiezaGeneralAreas(COOPERATIVE) en
 // formConfig.js -- cada ítem trae metadata de referencia (tipoLimpieza,
 // producto) que se muestra en el documento pero no se captura a diario; la
 // grilla diaria es un solo check por ítem por día (sin producto por celda).
@@ -137,6 +137,7 @@ export function buildPrintHTMLControlLimpiezaGeneral(order, containerNumber, dat
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${COOPERATIVE?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_LIMPIEZA_GENERAL}</div>
+      ${codigoFormatoHTML(COOPERATIVE, 'control_limpieza_general')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">Planta:</span> Panela</div>
@@ -161,6 +162,7 @@ export function controlLimpiezaGeneralPdf(order, containerNumber, data, firmante
 export function controlLimpiezaGeneralExcel(order, containerNumber, { blocks, areas }) {
   const aoa = [
     ['CONTROL DE LIMPIEZA'],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'control_limpieza_general'),
     ['Planta:', 'Panela'],
     ['Ref:', `${order?.client_order_number ?? order?.order_code ?? ''} / ${containerNumber ?? ''}`],
     ['Cliente:', order?.plant_clients?.name ?? ''],

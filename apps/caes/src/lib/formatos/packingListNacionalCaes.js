@@ -3,7 +3,7 @@ import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
 // pendiente de Fase 4 -- todavia vive en el src/ viejo (bucket 3, sin migrar).
 import { loteLabel, loteKg, PACKAGING_TYPE_LABELS } from '@panela/core/lib/loteHelpers'
-import { PRINT_STYLES, metaRow, fmtDate, fmtNum, resolveContainerContext, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, metaRow, fmtDate, fmtNum, resolveContainerContext, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 import { fetchTramos, tramoFinal, tramosPorLote, tramoRuta } from '@panela/core/lib/formatos/tramos'
 
 export const FORMAT_TITLE_PACKING_LIST_NACIONAL_CAES = 'PACKING LIST-NACIONAL'
@@ -114,13 +114,14 @@ export function buildPrintHTMLPackingListNacionalCaes(data) {
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${coopName}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_PACKING_LIST_NACIONAL_CAES}</div>
+      ${codigoFormatoHTML(COOPERATIVE, 'packing_list_nacional_caes')}
     </div>
     <div class="formato-meta">
       ${metaRow('N° de documento', packingListNumero)}
       ${metaRow('Factura de Venta', facturaComercial)}
       ${metaRow('Cliente', clientName)}
       ${metaRow('Guía de Remisión (a destino)', guiaTramoFinal)}
-      ${metaRow('Fecha de Vencimiento', fechaVencimiento ? fmtDate(fechaVencimiento) : null)}
+      ${metaRow('Fecha de Vencimiento', fechaVencimiento || null)}
     </div>
   </div>
 
@@ -170,6 +171,7 @@ export function packingListNacionalCaesExcel(data) {
   const { container, packingListNumero, facturaComercial, guiaTramoFinal, tramos = [], clientName, fechaVencimiento, rows, totalKg, totalUnidades } = data
   const aoa = [
     [FORMAT_TITLE_PACKING_LIST_NACIONAL_CAES],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'packing_list_nacional_caes'),
     ['N° de documento:', packingListNumero ?? ''],
     ['Factura de Venta:', facturaComercial ?? ''],
     ['Cliente:', clientName ?? ''],

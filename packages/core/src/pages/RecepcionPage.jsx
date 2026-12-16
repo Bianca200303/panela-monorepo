@@ -11,6 +11,7 @@ import Icon from '../components/Icon'
 import AuditStamp from '../components/AuditStamp'
 import { AUDIT_COLUMNS } from '../lib/audit'
 import SearchFilterBar from '../components/SearchFilterBar'
+import { CERT_OPTIONS, EMPTY_CERT, parseCertStatus, buildCertStatus } from '../lib/certStatus'
 
 function formatDate(dateStr) {
   if (!dateStr) return '—'
@@ -26,6 +27,46 @@ function comprobantesLabel(exitItems) {
 
 const SACK_CONDITIONS = ['buena', 'regular', 'mala']
 const APPEARANCES     = ['suelta', 'seca', 'cerosa']
+
+function CertStatusField({ value, onChange, labelStyle }) {
+  const toggle = opt => onChange({
+    ...value,
+    selected: value.selected.includes(opt) ? value.selected.filter(o => o !== opt) : [...value.selected, opt],
+  })
+  const chip = active => ({
+    display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', fontSize: 12,
+    padding: '4px 8px', borderRadius: 6,
+    border: `1px solid ${active ? 'var(--primary)' : 'var(--border)'}`,
+    background: active ? 'rgba(15,76,92,0.10)' : '#fff',
+    color: active ? 'var(--primary-600)' : 'var(--text)',
+  })
+  return (
+    <div style={{ gridColumn: '1 / -1' }}>
+      <label style={labelStyle}>Status certificación</label>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        {CERT_OPTIONS.map(opt => (
+          <label key={opt} style={chip(value.selected.includes(opt))}>
+            <input type="checkbox" checked={value.selected.includes(opt)} onChange={() => toggle(opt)} />
+            {opt}
+          </label>
+        ))}
+        <label style={chip(value.otro)}>
+          <input type="checkbox" checked={value.otro} onChange={() => onChange({ ...value, otro: !value.otro })} />
+          Otro
+        </label>
+        {value.otro && (
+          <input
+            type="text" className="input"
+            style={{ fontSize: 12, padding: '5px 8px', height: 'auto', flex: '1 1 160px', minWidth: 0 }}
+            placeholder="Especificar certificación"
+            value={value.otroText}
+            onChange={e => onChange({ ...value, otroText: e.target.value })}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
 
 export default function RecepcionPage() {
   const COOPERATIVE = useCooperative()
@@ -43,7 +84,7 @@ export default function RecepcionPage() {
   const [receptionsMap, setReceptionsMap] = useState({})
   const [expandedIds,   setExpandedIds]   = useState(new Set())
   const [editingDocsId, setEditingDocsId] = useState(null)
-  const [docsEdit,      setDocsEdit]      = useState({ documentNumber: '', items: {} })
+  const [docsEdit,      setDocsEdit]      = useState({ documentNumber: '', notes: '', items: {} })
   const [docsSaving,    setDocsSaving]    = useState(false)
   const [docsError,     setDocsError]     = useState('')
   const [kgUsedMap,     setKgUsedMap]     = useState({}) // exit_item_id -> kg ya usados en homogeneizado
@@ -157,7 +198,7 @@ export default function RecepcionPage() {
         impurities_mgkg:         '',
         appearance:              '',
         // certificación
-        cert_status:             '',
+        cert:                    EMPTY_CERT,
       }
     }))
   }
@@ -241,6 +282,7 @@ export default function RecepcionPage() {
     setEditingDocsId(salida.id)
     setDocsEdit({
       documentNumber: salida.document_number ?? '',
+      notes:          reception?.notes ?? '',
       items: Object.fromEntries(salida.exit_items.map(it => {
         const qual = qualByItem[it.id]
         const ri   = riByItem[it.id]
@@ -253,6 +295,7 @@ export default function RecepcionPage() {
           humedad:           qual?.humidity_pct   != null ? String(qual.humidity_pct)   : '',
           impurezas:         qual?.impurities_pct != null ? String(qual.impurities_pct) : '',
           impurezasMgkg:     qual?.impurities_mgkg != null ? String(qual.impurities_mgkg) : '',
+          cert:              parseCertStatus(ri?.cert_status),
         }]
       })),
     })
@@ -285,10 +328,13 @@ export default function RecepcionPage() {
 
     // Validar los lotes que todavía se pueden corregir
     for (const item of salida.exit_items) {
-      if ((kgUsedMap[item.id] ?? 0) > 0) continue // ya usado, no se edita
       const edit = docsEdit.items[item.id]
       if (!edit) continue
       const ref = edit.comprobante || item.production_batches?.batch_code || ''
+      if (COOPERATIVE?.features?.certificacion && edit.cert?.otro && !edit.cert.otroText.trim()) {
+        setDocsError(`Lote ${ref}: especifica la otra certificación.`); return
+      }
+      if ((kgUsedMap[item.id] ?? 0) > 0) continue // ya usado, no se edita
       if (edit.kgRecibido === '' || Number(edit.kgRecibido) < 0) {
         setDocsError(`Lote ${ref}: kg recibidos inválidos.`); return
       }
@@ -316,6 +362,17 @@ export default function RecepcionPage() {
       }
 
       const reception = receptionsMap[salida.id]
+
+      // Observaciones generales: texto de la recepción, siempre editable
+      const newNotes = docsEdit.notes.trim() || null
+      if (reception && newNotes !== (reception.notes ?? null)) {
+        const { error } = await supabase
+          .from('exit_receptions')
+          .update({ notes: newNotes })
+          .eq('id', reception.id)
+        if (error) throw error
+      }
+
       const riByItem   = Object.fromEntries((reception?.exit_reception_items ?? []).map(ri => [ri.exit_item_id, ri]))
       const qualByItem = Object.fromEntries((reception?.quality_evaluations ?? []).map(q => [q.exit_item_id, q]))
 
@@ -334,9 +391,22 @@ export default function RecepcionPage() {
           if (error) throw error
         }
 
+        const ri = riByItem[item.id]
+
+        // Status de certificación: no afecta kilos, siempre editable
+        if (ri && COOPERATIVE?.features?.certificacion) {
+          const newCert = buildCertStatus(edit.cert ?? EMPTY_CERT)
+          if (newCert !== (ri.cert_status ?? null)) {
+            const { error } = await supabase
+              .from('exit_reception_items')
+              .update({ cert_status: newCert })
+              .eq('id', ri.id)
+            if (error) throw error
+          }
+        }
+
         if (locked) continue // el resto solo se corrige mientras no se haya usado
 
-        const ri = riByItem[item.id]
         if (ri) {
           const newKg     = Number(edit.kgRecibido)
           const newReason = newKg !== Number(ri.quantity_kg_sent) ? (edit.discrepancyReason.trim() || null) : null
@@ -401,6 +471,9 @@ export default function RecepcionPage() {
       if (!item.appearance) {
         setError(`Lote ${ref}: selecciona el aspecto general.`); return
       }
+      if (COOPERATIVE?.features?.certificacion && item.cert.otro && !item.cert.otroText.trim()) {
+        setError(`Lote ${ref}: especifica la otra certificación.`); return
+      }
     }
 
     setSaving(true)
@@ -427,7 +500,7 @@ export default function RecepcionPage() {
           quantity_kg_sent:     Number(it.quantity_kg_sent),
           quantity_kg_received: Number(it.quantity_kg_received),
           discrepancy_reason:   it.discrepancy_reason || null,
-          cert_status:          it.cert_status.trim() || null,
+          cert_status:          COOPERATIVE?.features?.certificacion ? buildCertStatus(it.cert) : null,
         })))
       if (e2) throw e2
 
@@ -700,7 +773,7 @@ export default function RecepcionPage() {
                                     }}>
                                       {locked && (
                                         <div style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>
-                                          Ya se usaron {kgUsed.toFixed(1)} kg de este lote en homogeneizado — solo se puede corregir el comprobante.
+                                          Ya se usaron {kgUsed.toFixed(1)} kg de este lote en homogeneizado — solo se puede corregir el comprobante{COOPERATIVE?.features?.certificacion ? ' y el status de certificación' : ''}.
                                         </div>
                                       )}
                                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
@@ -716,6 +789,14 @@ export default function RecepcionPage() {
                                             onChange={ev => updateItemEdit(ri.exit_item_id, 'comprobante', ev.target.value)}
                                           />
                                         </div>
+
+                                        {COOPERATIVE?.features?.certificacion && (
+                                          <CertStatusField
+                                            value={edit.cert ?? EMPTY_CERT}
+                                            onChange={v => updateItemEdit(ri.exit_item_id, 'cert', v)}
+                                            labelStyle={{ fontSize: 11, fontWeight: 700, color: 'var(--primary)', display: 'block', marginBottom: 4 }}
+                                          />
+                                        )}
 
                                         {!locked && (
                                           <>
@@ -857,7 +938,7 @@ export default function RecepcionPage() {
                                           ? <div><span style={{ fontWeight: 600, color: '#000' }}>Impurezas: </span>{qual.impurities_pct}%</div>
                                           : <div><span style={{ fontWeight: 600, color: '#000' }}>Impurezas: </span><span style={{ color: 'var(--warning)' }}>sin registrar</span></div>
                                         }
-                                        {COOPERATIVE?.features?.certificacion && ri.cert_status && <div><span style={{ fontWeight: 600, color: '#000' }}>Status certif.: </span>{ri.cert_status}</div>}
+                                        {COOPERATIVE?.features?.certificacion && !isEditingDocs && ri.cert_status && <div><span style={{ fontWeight: 600, color: '#000' }}>Status certif.: </span>{ri.cert_status}</div>}
                                       </div>
                                     </div>
                                   )}
@@ -866,7 +947,20 @@ export default function RecepcionPage() {
                               </div>
                             )
                           })}
-                          {reception.notes && (
+                          {isEditingDocs ? (
+                            <div className="field" style={{ margin: 0 }}>
+                              <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--primary)', display: 'block', marginBottom: 4 }}>
+                                Observaciones generales
+                              </label>
+                              <textarea
+                                rows={2}
+                                style={{ fontSize: 12 }}
+                                value={docsEdit.notes ?? ''}
+                                onChange={ev => setDocsEdit(prev => ({ ...prev, notes: ev.target.value }))}
+                                placeholder="Condición general del envío, incidencias, etc."
+                              />
+                            </div>
+                          ) : reception.notes && (
                             <div style={{ fontSize: 12, color: '#000', padding: '6px 10px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border-alt)', borderRadius: 6 }}>
                               <span style={{ fontWeight: 600 }}>Observaciones: </span>{reception.notes}
                             </div>
@@ -1079,18 +1173,11 @@ export default function RecepcionPage() {
 
                       {/* Status de certificación -- solo Norandino, CAES no lo usa */}
                       {COOPERATIVE?.features?.certificacion && (
-                        <div>
-                          <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text)', display: 'block', marginBottom: 4 }}>
-                            Status certificación
-                          </label>
-                          <input
-                            type="text" className="input"
-                            style={{ fontSize: 12, padding: '5px 8px', height: 'auto' }}
-                            placeholder="Ej: Vigente, En proceso, Suspendida..."
-                            value={item.cert_status}
-                            onChange={e => updateItem(i, 'cert_status', e.target.value)}
-                          />
-                        </div>
+                        <CertStatusField
+                          value={item.cert}
+                          onChange={v => updateItem(i, 'cert', v)}
+                          labelStyle={{ fontSize: 11, fontWeight: 600, color: 'var(--text)', display: 'block', marginBottom: 4 }}
+                        />
                       )}
 
                     </div>

@@ -78,7 +78,7 @@ export default function ControlPlagasCaesPage() {
   const [error, setError] = useState('')
 
   // Reusa el catálogo de áreas físicas de la planta CAES (mismo que Control
-  // de Limpieza, form_configurations "limpieza_general_areas") en vez de un
+  // de Limpieza, listasControles.js "limpieza_general_areas") en vez de un
   // catálogo propio -- el insectocutor se ubica en una de esas áreas reales.
   useEffect(() => {
     loadLimpiezaGeneralAreas(COOPERATIVE).then(groups => setAreaOptions(groups.map(g => g.area)))

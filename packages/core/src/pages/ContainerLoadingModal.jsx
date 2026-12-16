@@ -36,7 +36,13 @@ function emptyForm() {
   return {
     tara_kg: '', payload_kg: '', placa_camion: '', placa_carreta: '',
     precinto_inicial: '', precinto_linea: '', precinto_norandino: '', hora_inicio: '', hora_fin: '',
+    // Precinto de aduana (Norandino, features.precintoAduanaEnCarga): único
+    // lugar donde se escribe; Packing List y Orden de Salida lo leen de aquí.
+    precinto_aduana: '',
     documento_number: '',
+    // GR de remitente (Norandino, features.grRemitenteEnCarga): único lugar
+    // donde se escribe; Packing List y Orden de Salida la leen de aquí.
+    guia_remision_remitente: '',
     // Fecha de carga (Packing List de exportación CAES): arranca en hoy.
     fecha_carga: new Date().toLocaleDateString('en-CA'),
     // Checklist vehículo/contenedor -- default según polaridad de cada ítem
@@ -103,10 +109,30 @@ export default function ContainerLoadingModal({ container, orders, webUser, onCl
   const [savingPallet, setSavingPallet] = useState(false)
   const [personForm, setPersonForm] = useState({ full_name: '', dni: '', role_label: '' })
   const [savingPerson, setSavingPerson] = useState(false)
+  // Personal de planta (Catálogos): al elegir uno se completan nombre, DNI y
+  // función; el conductor u otros externos se siguen escribiendo a mano.
+  const [personal, setPersonal] = useState([])
 
   const batches = orders.flatMap(o => o.plant_production_batches ?? [])
 
   useEffect(() => { load() }, [])
+  useEffect(() => {
+    supabase
+      .from('plant_personnel')
+      .select('id, first_name, last_name, dni, funcion')
+      .eq('cooperative_id', COOPERATIVE.id)
+      .eq('is_active', true)
+      .order('first_name')
+      .then(({ data }) => setPersonal(data ?? []))
+  }, [COOPERATIVE.id])
+  const nombrePersonal = (p) => `${p.first_name} ${p.last_name}`.trim()
+  const yaAgregados = new Set(people.map(p => p.full_name.trim().toLowerCase()))
+  const personalDisponible = personal.filter(p => !yaAgregados.has(nombrePersonal(p).toLowerCase()))
+  function elegirPersonal(id) {
+    const p = personal.find(x => x.id === id)
+    if (!p) return
+    setPersonForm({ full_name: nombrePersonal(p), dni: p.dni ?? '', role_label: p.funcion ?? '' })
+  }
 
   async function load() {
     setLoading(true)
@@ -171,7 +197,7 @@ export default function ContainerLoadingModal({ container, orders, webUser, onCl
       for (const k of ['tara_kg', 'payload_kg', 'abolladuras_internas_cant', 'abolladuras_externas_cant']) {
         payload[k] = payload[k] === '' ? null : Number(payload[k])
       }
-      for (const k of ['placa_camion', 'placa_carreta', 'precinto_inicial', 'precinto_linea', 'precinto_norandino', 'documento_number',
+      for (const k of ['placa_camion', 'placa_carreta', 'precinto_inicial', 'precinto_linea', 'precinto_norandino', 'precinto_aduana', 'documento_number', 'guia_remision_remitente',
         'observaciones_parte_interna', 'observaciones_parte_externa', 'accion_correctiva', 'final_observations']) {
         if (payload[k] === '') payload[k] = null
       }
@@ -303,7 +329,10 @@ export default function ContainerLoadingModal({ container, orders, webUser, onCl
               <div className="card" style={{ marginBottom: 12 }}>
                 <h4 style={{ margin: '0 0 8px' }}>Datos de la carga</h4>
                 <div className="grid" style={{ gap: 8 }}>
-                  <div className="field" style={{ margin: 0 }}><label>N° de documento</label><input type="text" disabled={!isOpen} value={form.documento_number} onChange={e => updateForm('documento_number', e.target.value)} /></div>
+                  <div className="field" style={{ margin: 0 }}><label>{COOPERATIVE?.features?.documentoCargaLabel ?? 'N° de documento'}</label><input type="text" disabled={!isOpen} value={form.documento_number} onChange={e => updateForm('documento_number', e.target.value)} /></div>
+                  {COOPERATIVE?.features?.grRemitenteEnCarga && (
+                    <div className="field" style={{ margin: 0 }}><label>Guía de remisión de remitente</label><input type="text" disabled={!isOpen} value={form.guia_remision_remitente} onChange={e => updateForm('guia_remision_remitente', e.target.value)} /></div>
+                  )}
                   <div className="field" style={{ margin: 0 }}><label>Tara (kg)</label><input type="number" disabled={!isOpen} value={form.tara_kg} onChange={e => updateForm('tara_kg', e.target.value)} /></div>
                   <div className="field" style={{ margin: 0 }}><label>Payload (kg)</label><input type="number" disabled={!isOpen} value={form.payload_kg} onChange={e => updateForm('payload_kg', e.target.value)} /></div>
                 </div>
@@ -324,6 +353,9 @@ export default function ContainerLoadingModal({ container, orders, webUser, onCl
                   <div className="field" style={{ margin: 0 }}><label>Precinto inicial</label><input type="text" disabled={!isOpen} value={form.precinto_inicial} onChange={e => updateForm('precinto_inicial', e.target.value)} /></div>
                   <div className="field" style={{ margin: 0 }}><label>Precinto de línea</label><input type="text" disabled={!isOpen} value={form.precinto_linea} onChange={e => updateForm('precinto_linea', e.target.value)} /></div>
                   <div className="field" style={{ margin: 0 }}><label>{COOPERATIVE?.features?.precintoPropioLabel ?? 'Precinto propio'}</label><input type="text" disabled={!isOpen} value={form.precinto_norandino} onChange={e => updateForm('precinto_norandino', e.target.value)} /></div>
+                  {COOPERATIVE?.features?.precintoAduanaEnCarga && (
+                    <div className="field" style={{ margin: 0 }}><label>Precinto de Aduana</label><input type="text" disabled={!isOpen} value={form.precinto_aduana} onChange={e => updateForm('precinto_aduana', e.target.value)} /></div>
+                  )}
                   {COOPERATIVE?.features?.ventaNacionalExportacion && (
                     <div className="field" style={{ margin: 0 }}><label>Fecha de carga</label><input type="date" disabled={!isOpen} value={form.fecha_carga} onChange={e => updateForm('fecha_carga', e.target.value)} /></div>
                   )}
@@ -378,7 +410,7 @@ export default function ContainerLoadingModal({ container, orders, webUser, onCl
                 <h4 style={{ margin: '0 0 8px' }}>Pallets ({pallets.length})</h4>
                 {pallets.length > 0 && (
                   <table className="table small" style={{ marginBottom: 10 }}>
-                    <thead><tr><th>N° pallet</th><th>Lado</th><th>N° cajas</th><th>{LOTE_LABEL}</th><th>% Humedad</th>{isOpen && <th></th>}</tr></thead>
+                    <thead><tr><th>N° pallet</th><th>Lado</th><th>N° cajas</th><th>{LOTE_LABEL}</th><th>% Humedad de pallet</th>{isOpen && <th></th>}</tr></thead>
                     <tbody>
                       {pallets.map(p => (
                         <tr key={p.id}>
@@ -411,7 +443,7 @@ export default function ContainerLoadingModal({ container, orders, webUser, onCl
                         {batches.map(b => <option key={b.id} value={b.id}>{loteLabel(b)}{b.brand ? ` — ${b.brand}` : ''}</option>)}
                       </select>
                     </div>
-                    <div className="field" style={{ margin: 0, width: 100 }}><label>% Humedad</label><input type="number" step="0.1" min="0" value={palletForm.humidity_pct} onChange={e => setPalletForm(f => ({ ...f, humidity_pct: e.target.value }))} /></div>
+                    <div className="field" style={{ margin: 0, width: 130 }}><label>% Humedad de pallet</label><input type="number" step="0.1" min="0" value={palletForm.humidity_pct} onChange={e => setPalletForm(f => ({ ...f, humidity_pct: e.target.value }))} /></div>
                     <button className="btn small primary" onClick={handleAddPallet} disabled={savingPallet}>+ Agregar pallet</button>
                   </div>
                 )}
@@ -435,6 +467,15 @@ export default function ContainerLoadingModal({ container, orders, webUser, onCl
                 )}
                 {isOpen && (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                    {personalDisponible.length > 0 && (
+                      <div className="field" style={{ margin: 0, minWidth: 200 }}>
+                        <label>Personal de planta</label>
+                        <select value="" onChange={e => elegirPersonal(e.target.value)}>
+                          <option value="">Elegir...</option>
+                          {personalDisponible.map(p => <option key={p.id} value={p.id}>{nombrePersonal(p)}</option>)}
+                        </select>
+                      </div>
+                    )}
                     <div className="field" style={{ margin: 0, minWidth: 180 }}><label>Nombre y apellido</label><input type="text" value={personForm.full_name} onChange={e => setPersonForm(f => ({ ...f, full_name: e.target.value }))} /></div>
                     <div className="field" style={{ margin: 0, width: 120 }}><label>DNI</label><input type="text" value={personForm.dni} onChange={e => setPersonForm(f => ({ ...f, dni: e.target.value }))} /></div>
                     <div className="field" style={{ margin: 0, minWidth: 160 }}>

@@ -186,7 +186,7 @@ export default function ContainerCard({
                 container.seal_number && <>sello <strong>{container.seal_number}</strong></>,
                 <><strong>{container.container_size ?? '20'}</strong> ft</>,
                 container.shipping_line && <strong>{container.shipping_line}</strong>,
-                container.destination_port && <>destino <strong>{container.destination_port}</strong></>,
+                container.destination_port && <>{COOPERATIVE?.features?.puertoContenedorLabel?.toLowerCase() ?? 'destino'} <strong>{container.destination_port}</strong></>,
                 container.booking_number && <>booking <strong>{container.booking_number}</strong></>,
                 container.bill_of_lading && <>BL <strong>{container.bill_of_lading}</strong></>,
                 container.departure_date && <>zarpe <strong>{formatDate(container.departure_date)}</strong></>,

@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx'
 import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
 import { loadLimpiezaEquiposAreas } from '@panela/core/lib/formConfig'
-import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, daysInMonth, monthsBetween, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, monthsBetween, escapeHtml, resolveOrderWorkRange, daysOfMonthInRange, fmtDate, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 
 export const FORMAT_TITLE_LIMPIEZA_EQUIPOS = 'CONTROL DEL PROGRAMA DE LIMPIEZA Y SANITIZACIÓN DE EQUIPOS - UTENSILIOS'
 
@@ -12,7 +12,7 @@ export const FORMAT_TITLE_LIMPIEZA_EQUIPOS = 'CONTROL DEL PROGRAMA DE LIMPIEZA Y
 // eso hay dos códigos separados (`balanzas` y `balanzas_2`). Los ítems de
 // "Otros" no llevan producto (en el papel real solo tienen check, sin letra
 // de producto) -- `tracksProduct: false`. Las áreas/equipos salen de
-// form_configurations -- configurable por cooperativa, ver
+// listasControles.js de esta app, ver
 // lib/formConfig.js loadLimpiezaEquiposAreas(COOPERATIVE).
 export const EQUIPMENT_CLEANING_PRODUCT_LABELS = {
   H: 'Hipoclorito de sodio 7.5%',
@@ -44,14 +44,12 @@ export async function loadEquipmentCleaningAreas() {
 // que Ambientes) -- 1 control por (año, mes), con una grilla área/equipo ×
 // día del mes. Cada celda lleva un solo chequeo (correcto/no correcto) más
 // el/los producto(s) usados (H/A/D, pueden combinarse). Para el documento de
-// una orden se cruzan por mes los controles cuyo (año, mes) cae dentro del
-// rango de trabajo de esa orden.
-export async function fetchControlLimpiezaEquiposData(order) {
-  const fechaDesde = order?.tamizado_fecha_inicio ?? order?.envasado_fecha_inicio
-    ?? order?.envasado_fecha_fin ?? order?.tamizado_fecha_fin ?? null
-  const fechaHasta = order?.envasado_fecha_fin ?? order?.tamizado_fecha_fin
-    ?? order?.envasado_fecha_inicio ?? order?.tamizado_fecha_inicio ?? null
-  if (!fechaDesde || !fechaHasta) return { blocks: [], areas: [] }
+// una orden se imprimen solo los días del período [desde, hasta]: por defecto
+// el rango de trabajo de la orden, editable en Documentos (needsRangoFechas,
+// punto 11 Norandino).
+export async function fetchControlLimpiezaEquiposData(order, _kgPerQuintal, _batch, _tipo, rango) {
+  const { desde: fechaDesde, hasta: fechaHasta } = rango ?? await resolveOrderWorkRange(order)
+  if (!fechaDesde || !fechaHasta) return { blocks: [], areas: [], desde: null, hasta: null }
 
   const areas = await loadEquipmentCleaningAreas()
   const months = monthsBetween(fechaDesde, fechaHasta)
@@ -84,11 +82,11 @@ export async function fetchControlLimpiezaEquiposData(order) {
     }
   })
 
-  return { blocks, areas }
+  return { blocks, areas, desde: fechaDesde, hasta: fechaHasta }
 }
 
-function buildLimpiezaEquiposBlockHTML(block, areas) {
-  const days = Array.from({ length: daysInMonth(block.year, block.month) }, (_, i) => i + 1)
+function buildLimpiezaEquiposBlockHTML(block, areas, desde, hasta) {
+  const days = daysOfMonthInRange(block.year, block.month, desde, hasta)
   const dayHeaders = days.map(d => `<th style="font-size:7px;padding:1px;width:16px">${d}</th>`).join('')
 
   const rows = []
@@ -146,17 +144,19 @@ export function buildPrintHTMLControlLimpiezaEquipos(order, containerNumber, dat
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${COOPERATIVE?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_LIMPIEZA_EQUIPOS}</div>
+      ${codigoFormatoHTML(COOPERATIVE, 'control_limpieza_equipos')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">Planta:</span> Panela</div>
       <div><span class="meta-label">Ref:</span> ${order?.client_order_number ?? order?.order_code ?? '—'} / ${containerNumber ?? '—'}</div>
       <div><span class="meta-label">Cliente:</span> ${clientName}</div>
+      <div><span class="meta-label">Período:</span> ${data.desde ? `${fmtDate(data.desde)} — ${fmtDate(data.hasta)}` : '—'}</div>
     </div>
   </div>
 
   ${blocks.length === 0
-    ? '<p style="font-size:12px;margin-top:10px">No se encontraron controles de limpieza de equipos en los meses de trabajo de esta orden.</p>'
-    : blocks.map(b => buildLimpiezaEquiposBlockHTML(b, areas)).join('')}
+    ? '<p style="font-size:12px;margin-top:10px">No se encontraron controles de limpieza de equipos en el período seleccionado.</p>'
+    : blocks.map(b => buildLimpiezaEquiposBlockHTML(b, areas, data.desde, data.hasta)).join('')}
 
   ${firmasHTML ? `<div class="formato-firmas">${firmasHTML}</div>` : ''}
 </body>
@@ -167,18 +167,19 @@ export function controlLimpiezaEquiposPdf(order, containerNumber, data, firmante
   return buildPrintHTMLControlLimpiezaEquipos(order, containerNumber, data, firmantes)
 }
 
-export function controlLimpiezaEquiposExcel(order, containerNumber, { blocks, areas }) {
+export function controlLimpiezaEquiposExcel(order, containerNumber, { blocks, areas, desde, hasta }) {
   const aoa = [
     ['CONTROL DEL PROGRAMA DE LIMPIEZA Y SANITIZACIÓN DE EQUIPOS - UTENSILIOS'],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'control_limpieza_equipos'),
     ['Planta:', 'Panela'],
     ['Ref:', `${order?.client_order_number ?? order?.order_code ?? ''} / ${containerNumber ?? ''}`],
     ['Cliente:', order?.plant_clients?.name ?? ''],
+    ['Período:', desde ? `${fmtDate(desde)} - ${fmtDate(hasta)}` : ''],
     [],
   ]
 
   for (const block of blocks) {
-    const nDays = new Date(block.year, block.month, 0).getDate()
-    const days = Array.from({ length: nDays }, (_, i) => i + 1)
+    const days = daysOfMonthInRange(block.year, block.month, desde, hasta)
     aoa.push([`${block.year}-${String(block.month).padStart(2, '0')}`, `Responsable: ${block.responsiblePerson ?? ''}`])
     aoa.push(['Área / Equipo', ...days])
     for (const { area, items } of areas) {

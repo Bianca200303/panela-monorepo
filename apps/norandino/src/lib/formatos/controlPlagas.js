@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx'
 import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
-import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 
 export const FORMAT_TITLE_CONTROL_PLAGAS = 'CONTROL DE PLAGAS'
 
@@ -11,8 +11,7 @@ export const FORMAT_TITLE_CONTROL_PLAGAS = 'CONTROL DE PLAGAS'
 // (Operatividad, Evidencia, Roedores atrapados, N° de roedor atrapado) --
 // unificadas aquí en un solo catálogo con `deviceType` para distinguirlas.
 // Trampas de luz es un esquema totalmente distinto (conteo por especie de
-// insecto, 10 columnas fijas). Fijo en código, no configurable vía
-// form_configurations.
+// insecto, 10 columnas fijas). Fijo en código.
 export const RODENT_TRAPS = [
   { code: 'J13', deviceType: 'jaula', label: 'N° de jaula: J13' },
   { code: 'J14', deviceType: 'jaula', label: 'N° de jaula: J14' },
@@ -199,6 +198,7 @@ export function buildPrintHTMLControlPlagas(order, containerNumber, data, firman
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${COOPERATIVE?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_CONTROL_PLAGAS}</div>
+      ${codigoFormatoHTML(COOPERATIVE, 'control_plagas')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">Planta:</span> Panela</div>
@@ -223,6 +223,7 @@ export function controlPlagasPdf(order, containerNumber, data, firmantes) {
 export function controlPlagasExcel(order, containerNumber, { blocks }) {
   const aoa = [
     ['CONTROL DE PLAGAS'],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'control_plagas'),
     ['Planta:', 'Panela'],
     ['Ref:', `${order?.client_order_number ?? order?.order_code ?? ''} / ${containerNumber ?? ''}`],
     ['Cliente:', order?.plant_clients?.name ?? ''],

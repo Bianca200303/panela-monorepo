@@ -3,7 +3,7 @@ import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
 // pendiente de Fase 4 -- todavia vive en el src/ viejo (bucket 3, sin migrar).
 import { loteLabel, loteKg, packagingLabel } from '@panela/core/lib/loteHelpers'
-import { PRINT_STYLES, fmtDate, fmtNum, buildFirmasHTML, quickDocFileName, resolveContainerContext, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, fmtDate, fmtNum, buildFirmasHTML, quickDocFileName, resolveContainerContext, escapeHtml, codigoFormato, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 import { getLoteLabel, getLoteLabelLower } from '@panela/core/lib/labels'
 
 const LOTE_LABEL = getLoteLabel(COOPERATIVE)
@@ -49,7 +49,7 @@ export async function fetchResumenTrazabilidadData(order, kgPerQuintal, selected
   // que hace falta esa fecha antes de armar el resto de las consultas.
   const { data: batchData, error: batchError } = await supabase
     .from('plant_production_batches')
-    .select('id, calidad_humedad_pct, calidad_impurezas_pct, calidad_registered_at, envasado_registered_at, liberacion_formato_codigo')
+    .select('id, calidad_humedad_pct, calidad_impurezas_pct, calidad_registered_at, envasado_registered_at, liberacion_formato_codigo, plant_product_catalog ( code, description )')
     .eq('id', batch.id)
     .single()
   if (batchError) throw new Error(batchError.message)
@@ -75,7 +75,7 @@ export async function fetchResumenTrazabilidadData(order, kgPerQuintal, selected
   // reporte generado ANTES del despacho no muestre todo vacío.
   const fechaHastaDespacho = order?.fecha_envio ?? fechaHasta
 
-  const [materiaPrimaAll, higiene, verificacion, cloro, plagas, containerCtx, cargaRes, certNames, selladoEnvasadoRes, tempHumedadAlmacenRes, dispatchRes] = await Promise.all([
+  const [materiaPrimaAll, higiene, verificacion, cloro, plagas, containerCtx, cargaRes, certNames, selladoEnvasadoRes, dispatchRes] = await Promise.all([
     fetchRawMaterialInputsForOrder(order.id),
     fetchControlSaludHigienePersonalData(order, { desde: fechaProduccionLote, hasta: fechaProduccionLote }),
     fetchControlVerificacionLimpiezaData(COOPERATIVE, order, { desde: fechaDesde, hasta: fechaHastaDespacho }),
@@ -84,32 +84,17 @@ export async function fetchResumenTrazabilidadData(order, kgPerQuintal, selected
     order?.container_id ? resolveContainerContext(COOPERATIVE, order) : Promise.resolve(null),
     !order?.container_id
       ? Promise.resolve({ data: null })
-      : supabase.from('plant_container_loadings').select('documento_number').eq('container_id', order.container_id).maybeSingle(),
+      : supabase.from('plant_container_loadings').select('documento_number, guia_remision_remitente').eq('container_id', order.container_id).maybeSingle(),
     fetchOrderCertNames(order.id),
     // Norandino no tiene "Control de Sellado, Envasado y Empaque" real (es
     // un control de CAES, Fase 2) -- se aproxima con Control de Pesos y
     // Sellado (COA-PPA-GCA-RG-005), que es lo más parecido que existe acá.
     // Sigue sin código de formato propio (esa tabla no lo guarda).
     supabase.from('plant_batch_weight_seal_forms').select('control_date').eq('plant_batch_id', batch.id).order('control_date', { ascending: false }).limit(1).maybeSingle(),
-    // Temperatura/Humedad de "Almacén de Producto Terminado" -- mismo
-    // origen que la versión CAES (RMP-003, plant_temp_humidity_control_caes)
-    // porque nunca se armó un control equivalente propio de Norandino para
-    // esto -- si no hay fila (caso normal hoy), la sección queda "Sin
-    // registrar" en vez de romper.
-    fechaProduccionLote
-      ? supabase
-          .from('plant_temp_humidity_control_caes')
-          .select('control_date, t_promedio, hr_promedio')
-          .eq('ubicacion', 'Almacén de Producto Terminado')
-          .eq('control_date', fechaProduccionLote)
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
-    // Temperatura/humedad al cargar el despacho -- puramente informativo
-    // (no forma parte del papel físico), se agrega a pedido del usuario
-    // para no perder el dato que ya se carga en "Registrar despacho" y que
-    // hasta ahora no se mostraba en ningún documento.
+    // Despacho: fecha y (respaldo) GR de remitente de despachos anteriores.
+    // Temperatura/humedad al cargar ya no se muestran (puntos 22/23).
     order?.container_id
-      ? supabase.from('plant_dispatches').select('temperature_at_load, humidity_at_load').eq('container_id', order.container_id).maybeSingle()
+      ? supabase.from('plant_dispatches').select('dispatch_date, extra_data').eq('container_id', order.container_id).maybeSingle()
       : Promise.resolve({ data: null }),
   ])
 
@@ -180,15 +165,6 @@ export async function fetchResumenTrazabilidadData(order, kgPerQuintal, selected
     ? { fecha: bloqueAmbientesEquipoPersonal.controlDate, codigo: bloqueAmbientesEquipoPersonal.codigo ?? null, estado: bloqueAmbientesEquipoPersonal.ambientesEquipoPersonalOk }
     : null
 
-  // Temperatura/Humedad de "Almacén de Producto Terminado" -- ver comentario
-  // en el fetch de tempHumedadAlmacenRes más arriba.
-  const tempHumedadAlmacen = tempHumedadAlmacenRes?.data
-    ? {
-        fecha: tempHumedadAlmacenRes.data.control_date,
-        temperaturaC: tempHumedadAlmacenRes.data.t_promedio,
-        humedadPct: tempHumedadAlmacenRes.data.hr_promedio,
-      }
-    : null
 
   return {
     tipo: 'exportacion',
@@ -198,11 +174,12 @@ export async function fetchResumenTrazabilidadData(order, kgPerQuintal, selected
     materiaPrimaGuias,
     container: containerCtx?.container ?? null,
     packingListNumero: cargaRes?.data?.documento_number ?? null,
+    // Tramo producto terminado (planta → puerto): GR de remitente, escrita en
+    // Registrar carga (fallback: despachos anteriores la tenían en extra_data).
+    grRemitente: cargaRes?.data?.guia_remision_remitente ?? dispatchRes?.data?.extra_data?.guia_remision_cliente ?? null,
+    fechaDespacho: dispatchRes?.data?.dispatch_date ?? null,
     transportControls: [],
-    despachoTemperaturaC: dispatchRes?.data?.temperature_at_load ?? null,
-    despachoHumedadPct: dispatchRes?.data?.humidity_at_load ?? null,
     controlAgua: null,
-    tempHumedadAlmacen,
     certNames,
     fechaDesde,
     fechaHasta,
@@ -217,15 +194,16 @@ export async function fetchResumenTrazabilidadData(order, kgPerQuintal, selected
       monitoreoInsectocutores:     bloqueInsectocutores,
       ambientesEquipoPersonal,
       controlLimpieza:             null,
-      // Norandino (plant_batch_weight_seal_forms) sigue sin código propio.
-      liberacionProductoTerminado: { fecha: fechaLiberacion, codigo: batchData?.liberacion_formato_codigo ?? null },
+      // Norandino no tiene control de liberación propio: el recuadro muestra el
+      // "Registrar calidad" del lote (sin código) + producto del catálogo.
+      liberacionProductoTerminado: { fecha: fechaLiberacion, codigo: batchData?.liberacion_formato_codigo ?? null, producto: batchData?.plant_product_catalog?.description ?? null },
       selladoEnvasadoEmpaque:      { fecha: selladoEnvasadoRes?.data?.control_date ?? null, codigo: null },
     },
   }
 }
 
 export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, firmantes) {
-  const { batch, materiaPrima, materiaPrimaGuias, container, referencias, packingListNumero, certNames, bloquesHigiene, tempHumedadAlmacen, despachoTemperaturaC, despachoHumedadPct } = data
+  const { batch, materiaPrima, materiaPrimaGuias, container, referencias, packingListNumero, grRemitente, fechaDespacho, certNames, bloquesHigiene } = data
   const clientName = escapeHtml(order?.plant_clients?.name) ?? '—'
   const certText = certNames?.length > 0 ? escapeHtml(certNames.join(' - ').toUpperCase()) : '—'
   const firmasHTML = buildFirmasHTML(firmantes)
@@ -234,7 +212,7 @@ export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, 
   // documento -- mismo estilo de caja que CAES, pero sin código/área
   // inventados.
   const headerTitulo = FORMAT_TITLE_RESUMEN_TRAZABILIDAD
-  const headerCodigo = '—'
+  const headerCodigo = codigoFormato(COOPERATIVE, 'resumen_trazabilidad') ?? '—'
   const headerArea = '—'
 
   const materiaPrimaRows = (materiaPrima ?? []).map(r => `
@@ -256,12 +234,13 @@ export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, 
         <td style="font-family:monospace;white-space:nowrap">${ref?.codigo ?? '—'}</td>
         <td style="text-align:center">${ref?.fechaLabel ?? (ref?.fecha ? `${fmtDate(ref.fecha)}${extra}` : 'Sin registro en el período')}</td></tr>`
 
-  const codigoFechaBox = (title, ref, extra = '') => `
+  const codigoFechaBox = (title, ref, extra = '', { conProducto = false, sinCodigo = false } = {}) => `
     <table class="formato-table" style="width:100%;height:100%">
       <tbody>
         <tr><td colspan="2" style="background:#eef2f7;font-weight:800;font-size:9px;text-transform:uppercase">${title}</td></tr>
-        <tr><td class="meta-label" style="width:40%">Código</td><td style="font-family:monospace">${ref?.codigo ?? '—'}</td></tr>
+        ${sinCodigo ? '' : `<tr><td class="meta-label" style="width:40%">Código</td><td style="font-family:monospace">${ref?.codigo ?? '—'}</td></tr>`}
         <tr><td class="meta-label">Fecha</td><td>${ref?.fechaLabel ?? (ref?.fecha ? `${fmtDate(ref.fecha)}${extra}` : 'Sin registro en el período')}</td></tr>
+        ${conProducto ? `<tr><td class="meta-label">Producto</td><td>${escapeHtml(ref?.producto) ?? 'Sin producto de catálogo'}</td></tr>` : ''}
       </tbody>
     </table>`
   const sideBySide = (boxA, boxB) => `
@@ -315,7 +294,7 @@ export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, 
       <tr>
         <td style="padding:6px 8px">
           <div style="font-size:9px;font-weight:700">CÓDIGO:</div>
-          <div style="font-family:monospace;font-size:10px;margin-top:2px">${headerCodigo}</div>
+          <div style="font-family:monospace;font-size:10px;margin-top:2px">${escapeHtml(headerCodigo)}</div>
         </td>
       </tr>
       <tr>
@@ -339,7 +318,7 @@ export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, 
           <td class="meta-label">Cantidad a Trazar</td><td>${fmtNum(loteKg(batch))} kg</td></tr>
       <tr><td class="meta-label">Fecha de Producción</td><td>${batch.envasado_registered_at ? fmtDate(batch.envasado_registered_at) : 'Sin registrar'}</td>
           <td class="meta-label">Certificación</td><td>${certText}</td></tr>
-      <tr><td class="meta-label">Contenedor N°</td><td>${container?.container_number ?? order?.internal_container_number ?? '—'}</td>
+      <tr><td class="meta-label">Contenedor N°</td><td>${container?.container_number ?? order?.sale_number ?? '—'}</td>
           <td class="meta-label">N° BL</td><td>${container?.bill_of_lading ?? '—'}</td></tr>
     </tbody>
   </table>
@@ -351,32 +330,21 @@ export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, 
           <td class="meta-label">Factura Comercial</td><td>${container?.extra_data?.factura_comercial ?? 'Sin registrar'}</td></tr>
       <tr><td class="meta-label">N° Certificado de Transacción (TC)</td><td>${container?.extra_data?.certificado_transaccion ?? 'Sin registrar'}</td>
           <td class="meta-label">N° Booking</td><td>${container?.booking_number ?? 'Sin registrar'}</td></tr>
-      <tr><td class="meta-label">Certificado de Origen</td><td>${container?.extra_data?.certificado_origen ?? 'Sin registrar'}</td>
-          <td class="meta-label">Carta de Rendimiento del Azúcar</td><td>${container?.extra_data?.carta_rendimiento_azucar ?? 'Sin registrar'}</td></tr>
+      <tr><td class="meta-label">Certificado de Origen</td><td colspan="3">${container?.extra_data?.certificado_origen ?? 'Sin registrar'}</td></tr>
     </tbody>
   </table>
 
-  <p class="section-label">Control de Análisis y Almacén (Producto Terminado)</p>
-  ${sideBySide(`
-    <table class="formato-table" style="width:100%;height:100%">
-      <tbody>
-        <tr><td colspan="2" style="background:#eef2f7;font-weight:800;font-size:9px;text-transform:uppercase">Control de Análisis</td></tr>
-        <tr><td class="meta-label">% Humedad</td><td style="text-align:right">${batch.calidad_humedad_pct != null ? fmtNum(batch.calidad_humedad_pct) : 'Sin registrar'}</td></tr>
-        <tr><td class="meta-label">% Impurezas insolubles</td><td style="text-align:right">${batch.calidad_impurezas_pct != null ? fmtNum(batch.calidad_impurezas_pct) : 'Sin registrar'}</td></tr>
-      </tbody>
-    </table>`, `
-    <table class="formato-table" style="width:100%;height:100%">
-      <tbody>
-        <tr><td colspan="2" style="background:#eef2f7;font-weight:800;font-size:9px;text-transform:uppercase">Temperatura y Humedad de Almacén PT</td></tr>
-        <tr><td class="meta-label">Fecha</td><td>${tempHumedadAlmacen?.fecha ? fmtDate(tempHumedadAlmacen.fecha) : 'Sin registro en el período'}</td></tr>
-        <tr><td class="meta-label">Temperatura (°C)</td><td style="text-align:right">${tempHumedadAlmacen?.temperaturaC != null ? fmtNum(tempHumedadAlmacen.temperaturaC) : 'Sin registrar'}</td></tr>
-        <tr><td class="meta-label">Humedad relativa (%)</td><td style="text-align:right">${tempHumedadAlmacen?.humedadPct != null ? fmtNum(tempHumedadAlmacen.humedadPct) : 'Sin registrar'}</td></tr>
-      </tbody>
-    </table>`)}
+  <p class="section-label">Control de Análisis (Producto Terminado)</p>
+  <table class="formato-table" style="width:100%">
+    <tbody>
+      <tr><td class="meta-label">% Humedad</td><td style="text-align:right">${batch.calidad_humedad_pct != null ? fmtNum(batch.calidad_humedad_pct) : 'Sin registrar'}</td>
+          <td class="meta-label">% Impurezas insolubles</td><td style="text-align:right">${batch.calidad_impurezas_pct != null ? fmtNum(batch.calidad_impurezas_pct) : 'Sin registrar'}</td></tr>
+    </tbody>
+  </table>
 
   <p class="section-label">Producto Terminado</p>
   ${sideBySide(
-    codigoFechaBox('Control y Liberación de Producto Terminado', referencias?.liberacionProductoTerminado),
+    codigoFechaBox('Control de Calidad de Producto Terminado', referencias?.liberacionProductoTerminado, '', { conProducto: true, sinCodigo: true }),
     codigoFechaBox('Control de Sellado, Envasado y Empaque', referencias?.selladoEnvasadoEmpaque),
   )}
 
@@ -385,11 +353,9 @@ export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, 
     <thead><tr><th style="text-align:left">Tramo</th><th>Código de Control</th><th>Fecha</th><th>N° Guías de Transporte</th></tr></thead>
     <tbody>
       <tr><td>Materia prima (centro de proceso → planta de envasado)</td><td>—</td><td></td><td style="font-size:9px">${materiaPrimaGuiasTexto}</td></tr>
+      <tr><td>Producto terminado (planta de envasado → puerto)</td><td>—</td><td>${fechaDespacho ? fmtDate(fechaDespacho) : ''}</td><td style="font-size:9px">${escapeHtml(grRemitente) ?? 'Sin registro'}</td></tr>
     </tbody>
   </table>
-  ${despachoTemperaturaC != null || despachoHumedadPct != null ? `<p style="font-size:9px;margin:2px 0 0;color:#555">
-    Informativo -- ${despachoTemperaturaC != null ? `Temperatura al cargar: ${fmtNum(despachoTemperaturaC)}°C` : ''}${despachoTemperaturaC != null && despachoHumedadPct != null ? ' · ' : ''}${despachoHumedadPct != null ? `Humedad relativa al cargar: ${fmtNum(despachoHumedadPct)}%` : ''}
-  </p>` : ''}
 
   <p class="section-label">Control de Materia Prima — Panela</p>
   <table class="formato-table">
@@ -442,11 +408,12 @@ export function resumenTrazabilidadPdf(order, containerNumber, data, firmantes) 
 }
 
 export function resumenTrazabilidadExcel(order, containerNumber, data) {
-  const { batch, materiaPrima, materiaPrimaGuias, container, referencias, packingListNumero, certNames, bloquesHigiene, tempHumedadAlmacen, despachoTemperaturaC, despachoHumedadPct } = data
+  const { batch, materiaPrima, materiaPrimaGuias, container, referencias, packingListNumero, grRemitente, fechaDespacho, certNames, bloquesHigiene } = data
   const aoa = [
     ['RESUMEN DE TRAZABILIDAD', '(Exportación)'],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'resumen_trazabilidad'),
     ['Cliente:', order?.plant_clients?.name ?? ''],
-    ['Contenedor:', container?.container_number ?? order?.internal_container_number ?? ''],
+    ['Contenedor:', container?.container_number ?? order?.sale_number ?? ''],
     ['N° de Venta:', order?.sale_number ?? ''],
     ['N° Orden Producción:', order?.client_order_number ?? order?.order_code ?? ''],
     [`N° ${LOTE_LABEL} a trazar:`, loteLabel(batch)],
@@ -460,10 +427,6 @@ export function resumenTrazabilidadExcel(order, containerNumber, data) {
     ['% Humedad', batch.calidad_humedad_pct ?? ''],
     ['% Impurezas insolubles', batch.calidad_impurezas_pct ?? ''],
     [],
-    ['CONTROL DE TEMPERATURA Y HUMEDAD DE ALMACÉN', tempHumedadAlmacen?.fecha ? `Fecha: ${tempHumedadAlmacen.fecha}` : ''],
-    ['Temperatura (°C)', tempHumedadAlmacen?.temperaturaC ?? ''],
-    ['Humedad relativa (%)', tempHumedadAlmacen?.humedadPct ?? ''],
-    [],
     ['DOCUMENTOS DE EXPORTACIÓN'],
     ['N° Packing List', packingListNumero ?? ''],
     ['Factura Comercial', container?.extra_data?.factura_comercial ?? ''],
@@ -471,16 +434,14 @@ export function resumenTrazabilidadExcel(order, containerNumber, data) {
     ['N° BL', container?.bill_of_lading ?? ''],
     ['N° Booking', container?.booking_number ?? ''],
     ['Certificado de Origen', container?.extra_data?.certificado_origen ?? ''],
-    ['Carta de Rendimiento del Azúcar', container?.extra_data?.carta_rendimiento_azucar ?? ''],
     [],
     ['CONTROL DE TRANSPORTE'],
     ['Tramo', 'Código de Control', 'Fecha', 'N° Guía de Transporte'],
     ['Materia prima (centro de proceso → planta de envasado)', '', '', materiaPrimaGuias.map(g => g.guia_remision).join(', ')],
-    ['Temperatura al cargar (°C) [informativo]', despachoTemperaturaC ?? ''],
-    ['Humedad relativa al cargar (%) [informativo]', despachoHumedadPct ?? ''],
+    ['Producto terminado (planta de envasado → puerto)', '', fechaDespacho ?? '', grRemitente ?? ''],
     [],
     ['REFERENCIAS', 'Código', 'Fecha del registro más reciente en el rango de la orden'],
-    ['Control y Liberación de Producto Terminado', referencias.liberacionProductoTerminado?.codigo ?? '', referencias.liberacionProductoTerminado?.fecha ?? ''],
+    ['Control de Calidad de Producto Terminado', '', referencias.liberacionProductoTerminado?.fecha ?? '', referencias.liberacionProductoTerminado?.producto ?? ''],
     ['Control de Sellado, Envasado y Empaque de Producto Terminado', referencias.selladoEnvasadoEmpaque?.codigo ?? '', referencias.selladoEnvasadoEmpaque?.fecha ?? ''],
     ['Control de Higiene del Personal', referencias.higiene?.codigo ?? '', referencias.higiene?.fecha ?? ''],
     [],

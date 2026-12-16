@@ -18,6 +18,33 @@ function formatDate(dateStr) {
   return new Date(dateStr).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
+// Datos que se registraron en Recepción (humedad, impurezas, condición del
+// saco, aspecto, observaciones) -- Calidad los necesita a la vista para
+// decidir si acepta o rechaza.
+function RecepcionDatos({ lote, compact = false }) {
+  const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : null
+  const val = (v, suf = '') => v != null && v !== ''
+    ? <strong style={{ color: '#000' }}>{v}{suf}</strong>
+    : <span style={{ color: 'var(--warning)' }}>sin registrar</span>
+  return (
+    <div style={{
+      fontSize: 12, padding: compact ? '6px 8px' : '8px 12px', marginTop: 6, borderRadius: 6,
+      background: 'rgba(15,76,92,0.06)', border: '1px solid var(--border)',
+      display: 'flex', flexDirection: 'column', gap: 3,
+    }}>
+      <div style={{ display: 'flex', gap: '2px 14px', flexWrap: 'wrap' }}>
+        <span>Humedad: {val(lote.humidity_pct, '%')}</span>
+        <span>Impurezas: {val(lote.impurities_pct, '%')}</span>
+        {lote.sack_condition && <span>Saco: <strong style={{ color: '#000' }}>{cap(lote.sack_condition)}</strong></span>}
+        {lote.appearance && <span>Aspecto: <strong style={{ color: '#000' }}>{cap(lote.appearance)}</strong></span>}
+      </div>
+      {lote.reception_notes && (
+        <div><span style={{ fontWeight: 600 }}>Observaciones de recepción: </span>{lote.reception_notes}</div>
+      )}
+    </div>
+  )
+}
+
 const APPROVAL_LABELS = {
   aprobado: { text: 'Aprobado', className: 'tag ok' },
   rechazado: { text: 'Rechazado', className: 'tag error' },
@@ -88,7 +115,7 @@ export default function CalidadPage() {
     const { data: receptionsData, error: receptionsErr } = await supabase
       .from('exit_receptions')
       .select(`
-        id, received_at, status,
+        id, received_at, status, notes,
         exit_registrations (
           id, exit_code, exit_date, total_kg, document_number,
           exit_items (
@@ -175,6 +202,12 @@ export default function CalidadPage() {
         notes:                ev.notes ?? '',
         approval_status:      ev.approval_status,
         product_return_id:    ev.product_return_id ?? null,
+        // datos registrados en Recepción
+        humidity_pct:         ev.humidity_pct,
+        impurities_pct:       ev.impurities_pct,
+        sack_condition:       ev.sack_condition,
+        appearance:           ev.appearance,
+        reception_notes:      reception.notes ?? null,
         audit:                ev,
       }
     })
@@ -522,6 +555,7 @@ export default function CalidadPage() {
                       <div>{l.producer}</div>
                       <div>Recepcionado: {formatDate(l.received_at)} · {l.quantity_kg_received} kg</div>
                     </div>
+                    <RecepcionDatos lote={l} compact />
                     <footer>
                       <button className="btn small primary" onClick={() => openApproval(l)}>
                         Revisar / Rechazar lote
@@ -545,7 +579,9 @@ export default function CalidadPage() {
               <div className="list">
                 {revisadas.map(l => {
                   const statusLabel = APPROVAL_LABELS[l.approval_status]
-                  const isPartialRejection = l.approval_status === 'rechazado' && Number(l.rejected_kg) < l.quantity_kg_received
+                  const rejectedKg = l.approval_status === 'rechazado' ? Number(l.rejected_kg) || 0 : 0
+                  const isPartialRejection = l.approval_status === 'rechazado' && rejectedKg < l.quantity_kg_received
+                  const acceptedKg = Math.max(0, l.quantity_kg_received - rejectedKg)
                   return (
                     <div key={l.eval_id} className="item">
                       <header>
@@ -565,7 +601,21 @@ export default function CalidadPage() {
                       <div className="meta" style={{ marginTop: 6 }}>
                         <div>{l.producer}</div>
                         <div>Recepcionado: {formatDate(l.received_at)} · {l.quantity_kg_received} kg</div>
+                        {rejectedKg > 0 && (
+                          <div style={{ fontWeight: 600 }}>
+                            <span style={{ color: 'var(--danger)' }}>Rechazado: {rejectedKg.toFixed(1)} kg</span>
+                            <span style={{ margin: '0 6px' }}>·</span>
+                            <span style={{ color: 'var(--success)' }}>Aceptado: {acceptedKg.toFixed(1)} kg</span>
+                          </div>
+                        )}
+                        {l.approval_status === 'rechazado' && l.rejection_reason && (
+                          <div className="small">Motivo: {l.rejection_reason}</div>
+                        )}
+                        {l.approval_status === 'aprobado_con_observaciones' && l.notes && (
+                          <div className="small">Observaciones de calidad: {l.notes}</div>
+                        )}
                       </div>
+                      <RecepcionDatos lote={l} compact />
                       {/* Antes era una línea roja larga repetida en cada lote; es un
                           estado normal (no un error), así que basta una etiqueta. */}
                       <footer style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -646,6 +696,10 @@ export default function CalidadPage() {
                     </div>
 
                     <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div>
+                        <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--primary-600)' }}>Datos de recepción</div>
+                        <RecepcionDatos lote={r} />
+                      </div>
                       <div>
                         <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text)', display: 'block', marginBottom: 4 }}>
                           Resultado

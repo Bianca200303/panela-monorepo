@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
 import { loteLabel } from '../loteHelpers'
-import { PRINT_STYLES, fmtNum, quickDocFileName, containerMetaHTML, containerExcelRows } from './shared'
+import { PRINT_STYLES, fmtNum, quickDocFileName, containerMetaHTML, containerExcelRows, codigoFormatoHTML, codigoFormatoExcelRows } from './shared'
 import { getLoteLabel, getBunqueLabel } from '../labels'
 
 export const FORMAT_TITLE_CONTROL_ENVASADO = 'CONTROL DEL ENVASADO'
@@ -148,6 +148,7 @@ export function buildPrintHTMLControlEnvasado(cooperative, order, containerNumbe
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${cooperative?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_CONTROL_ENVASADO}</div>
+      ${codigoFormatoHTML(cooperative, 'control_envasado')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">OP:</span> ${order?.client_order_number ?? order?.order_code ?? '—'}</div>
@@ -175,6 +176,7 @@ export function controlEnvasadoExcel(cooperative, order, containerNumber, { bloc
   const BUNQUE_LABEL = getBunqueLabel(cooperative)
   const aoa = [
     ['CONTROL DEL ENVASADO'],
+    ...codigoFormatoExcelRows(cooperative, 'control_envasado'),
     ['OP:', order?.client_order_number ?? order?.order_code ?? ''],
     ...containerExcelRows(order),
     ['Nº de venta:', order?.sale_number ?? ''],

@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx'
 import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
-import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, monthsBetween, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, monthsBetween, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 
 export const FORMAT_TITLE_CONTROL_PLAGAS_CAES = 'CONTROL DE ROEDORES E INSECTOS'
 
@@ -116,6 +116,7 @@ export function buildPrintHTMLControlPlagasCaes(order, containerNumber, data, fi
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${COOPERATIVE?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_CONTROL_PLAGAS_CAES}</div>
+      ${codigoFormatoHTML(COOPERATIVE, 'control_plagas_caes')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">Planta:</span> Panela</div>
@@ -140,6 +141,7 @@ export function controlPlagasCaesPdf(order, containerNumber, data, firmantes) {
 export function controlPlagasCaesExcel(order, containerNumber, { blocks }) {
   const aoa = [
     [FORMAT_TITLE_CONTROL_PLAGAS_CAES],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'control_plagas_caes'),
     ['Planta:', 'Panela'],
     ['Ref:', `${order?.client_order_number ?? order?.order_code ?? ''} / ${containerNumber ?? ''}`],
     ['Cliente:', order?.plant_clients?.name ?? ''],

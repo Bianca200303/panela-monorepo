@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
-import { PRINT_STYLES, metaRow, transportRow, yesNo, resolveContainerContext, escapeHtml } from './shared'
+import { PRINT_STYLES, metaRow, transportRow, yesNo, resolveContainerContext, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from './shared'
 import { loteLabel } from '../loteHelpers'
 import { getLoteLabel } from '../labels'
 import { fetchTramos, tramosPorLote, summarizeTramos } from './tramos'
@@ -77,6 +77,16 @@ export async function fetchPackingListData(container) {
   return { carga, pallets: pallets ?? [], people: people ?? [] }
 }
 
+// Precinto que el Packing List muestra junto a "Precinto Final": Norandino
+// (features.precintoAduanaEnCarga, punto 19) muestra el de aduana en lugar
+// del propio; el fallback al contenedor es para cargas anteriores al cambio.
+function precintoCargaPL(cooperative, container, carga) {
+  if (cooperative?.features?.precintoAduanaEnCarga) {
+    return ['Precinto de Aduana', carga?.precinto_aduana ?? container?.extra_data?.precinto_aduana]
+  }
+  return [cooperative?.features?.precintoPropioLabel ?? 'Precinto propio', carga?.precinto_norandino]
+}
+
 export function buildPrintHTMLPackingList(cooperative, container, orders, carga, pallets, people, extras = {}) {
   const caes = embarqueCaes(cooperative, container, orders, carga, extras)
   const LOTE_LABEL = getLoteLabel(cooperative, orders[0])
@@ -132,12 +142,14 @@ export function buildPrintHTMLPackingList(cooperative, container, orders, carga,
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${coopName}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_PACKING_LIST}</div>
+      ${codigoFormatoHTML(cooperative, 'packing_list')}
     </div>
     <div class="formato-meta">
-      ${metaRow('N° de documento', carga?.documento_number)}
+      ${metaRow(cooperative?.features?.documentoCargaLabel ?? 'N° de documento', carga?.documento_number)}
+      ${cooperative?.features?.grRemitenteEnCarga ? metaRow('Guía de remisión de remitente', carga?.guia_remision_remitente) : ''}
       ${metaRow('N° Contenedor', container?.container_number)}
       ${metaRow(caes ? 'Importado por' : 'Comprador / Importador', clientNames)}
-      ${caes ? caes.meta.map(([l, v]) => metaRow(l, fmtIso(v))).join('') : metaRow('Destino / Puerto', container?.destination_port)}
+      ${caes ? caes.meta.map(([l, v]) => metaRow(l, fmtIso(v))).join('') : metaRow(cooperative?.features?.puertoContenedorLabel ?? 'Destino / Puerto', container?.destination_port)}
       ${metaRow('OP', opNumbers)}
       ${metaRow('N° venta', saleNumbers)}
     </div>
@@ -148,7 +160,7 @@ export function buildPrintHTMLPackingList(cooperative, container, orders, carga,
           ? transportRow(['Placa (camión / carreta)', caes.placas])
           : transportRow(['Placa de camión', carga?.placa_camion], ['Placa de carreta', carga?.placa_carreta])}
         ${transportRow(['Precinto Inicial', carga?.precinto_inicial], ['Precinto de Línea', carga?.precinto_linea], ['Hora Inicio', carga?.hora_inicio])}
-        ${transportRow(['Precinto Final', container?.seal_number], [cooperative?.features?.precintoPropioLabel ?? 'Precinto propio', carga?.precinto_norandino], ['Hora Fin', carga?.hora_fin])}
+        ${transportRow(['Precinto Final', container?.seal_number], precintoCargaPL(cooperative, container, carga), ['Hora Fin', carga?.hora_fin])}
       </tbody>
     </table>
   </div>
@@ -222,17 +234,19 @@ export function packingListExcel(cooperative, container, orders, carga, pallets,
 
   const aoa = [
     ['PACKING LIST'],
-    ['N° de documento:', carga?.documento_number ?? ''],
+    ...codigoFormatoExcelRows(cooperative, 'packing_list'),
+    [`${cooperative?.features?.documentoCargaLabel ?? 'N° de documento'}:`, carga?.documento_number ?? ''],
+    ...(cooperative?.features?.grRemitenteEnCarga ? [['Guía de remisión de remitente:', carga?.guia_remision_remitente ?? '']] : []),
     ['N° Contenedor:', container?.container_number ?? ''],
     [caes ? 'Importado por:' : 'Comprador / Importador:', clientNames],
-    ...(caes ? caes.meta.map(([l, v]) => [`${l}:`, fmtIso(v) ?? '']) : [['Destino / Puerto:', container?.destination_port ?? '']]),
+    ...(caes ? caes.meta.map(([l, v]) => [`${l}:`, fmtIso(v) ?? '']) : [[`${cooperative?.features?.puertoContenedorLabel ?? 'Destino / Puerto'}:`, container?.destination_port ?? '']]),
     ['OP:', opNumbers],
     ['N° venta:', saleNumbers],
     [],
     ['Tara (kg):', carga?.tara_kg ?? '', 'Payload (kg):', carga?.payload_kg ?? '', 'Weight (kg):', weightKg],
     caes ? ['Placa (camión / carreta):', caes.placas ?? ''] : ['Placa camión:', carga?.placa_camion ?? '', 'Placa carreta:', carga?.placa_carreta ?? ''],
     ['Precinto Inicial:', carga?.precinto_inicial ?? '', 'Precinto de Línea:', carga?.precinto_linea ?? '', 'Hora Inicio:', carga?.hora_inicio ?? ''],
-    ['Precinto Final:', container?.seal_number ?? '', `${cooperative?.features?.precintoPropioLabel ?? 'Precinto propio'}:`, carga?.precinto_norandino ?? '', 'Hora Fin:', carga?.hora_fin ?? ''],
+    ['Precinto Final:', container?.seal_number ?? '', `${precintoCargaPL(cooperative, container, carga)[0]}:`, precintoCargaPL(cooperative, container, carga)[1] ?? '', 'Hora Fin:', carga?.hora_fin ?? ''],
     [],
     ...(caes ? [
       [`Guías de remisión por ${LOTE_LABEL.toLowerCase()}`],

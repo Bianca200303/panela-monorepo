@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
-import { PRINT_STYLES, fmtNum, enrichRawMaterialEntries, quickDocFileName, escapeHtml, containerMetaHTML, containerExcelRows } from './shared'
+import { PRINT_STYLES, fmtNum, enrichRawMaterialEntries, quickDocFileName, escapeHtml, containerMetaHTML, containerExcelRows, codigoFormatoHTML, codigoFormatoExcelRows } from './shared'
 import { getLoteLabel } from '../labels'
 import { loteBunques } from '../loteHelpers'
 
@@ -214,6 +214,7 @@ export function buildPrintHTMLRegistroTrazabilidad(cooperative, order, container
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${cooperative?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_REGISTRO_TRAZABILIDAD}</div>
+      ${codigoFormatoHTML(cooperative, 'registro_trazabilidad')}
     </div>
     <div class="formato-meta">
       ${containerMetaHTML(order)}
@@ -270,6 +271,7 @@ export function registroTrazabilidadExcel(cooperative, order, containerNumber, {
   const certText = certNames?.length > 0 ? certNames.join(' - ').toUpperCase() : ''
   const header = [
     ['REGISTRO DE TRAZABILIDAD'],
+    ...codigoFormatoExcelRows(cooperative, 'registro_trazabilidad'),
     ...containerExcelRows(order),
     ['Nº de venta:', order?.sale_number ?? ''],
     ['Producto:', order?.product ?? ''],

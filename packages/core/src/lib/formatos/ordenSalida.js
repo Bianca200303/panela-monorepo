@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx'
 import { fetchTramos, summarizeTramos } from './tramos'
 import { supabase } from '../supabase'
 import { loteKg, isOrderNacional } from '../loteHelpers'
-import { PRINT_STYLES, metaRow, transportRow, resolveContainerContext, escapeHtml } from './shared'
+import { PRINT_STYLES, metaRow, transportRow, resolveContainerContext, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from './shared'
 
 export const FORMAT_TITLE_ORDEN_SALIDA = 'ORDEN DE SALIDA DE PRODUCTOS'
 
@@ -68,11 +68,13 @@ function esOrdenExportacion(cooperative, orders) {
 // tramos: Controles de Unidad de Transporte del contenedor (CAES). Si hay
 // tramos, las guías (CAES y transportista), la empresa y el conductor salen
 // de ahí -- es el único lugar donde se escriben. Sin tramos (Norandino, que
-// no tiene ese control) se usan los campos del despacho (extra_data).
-function transporteOrdenSalida(extra, tramos) {
+// no tiene ese control) se usan los campos del despacho (extra_data), salvo
+// la GR de remitente, que se escribe en Registrar carga (carga). El
+// fallback a extra_data es para despachos registrados antes de ese cambio.
+function transporteOrdenSalida(extra, tramos, carga) {
   if (!tramos?.length) {
     return {
-      guiaLabel: 'Guía Remisión Cliente', guia: extra.guia_remision_cliente,
+      guiaLabel: 'Guía Remisión Cliente', guia: carga?.guia_remision_remitente ?? extra.guia_remision_cliente,
       empresa: extra.empresa_transporte, grTransp: extra.guia_remision_transportista, conductor: extra.nombre_conductor,
     }
   }
@@ -86,16 +88,24 @@ function transporteOrdenSalida(extra, tramos) {
   }
 }
 
+// Precinto de aduana: Norandino lo escribe en Registrar carga (punto 19,
+// features.precintoAduanaEnCarga), con fallback al contenedor para cargas
+// anteriores; CAES lo sigue escribiendo en el contenedor.
+function precintoAduanaDe(cooperative, container, carga) {
+  const delContenedor = container?.extra_data?.precinto_aduana
+  return cooperative?.features?.precintoAduanaEnCarga ? (carga?.precinto_aduana ?? delContenedor) : delContenedor
+}
+
 export function buildPrintHTMLOrdenSalida(cooperative, container, dispatch, orders, rows, totals, carga, tramos) {
   const extra = dispatch?.extra_data ?? {}
   const coopName = cooperative?.name ?? ''
   const ruc = cooperative?.ruc
   const saleNumbers = [...new Set((orders ?? []).map(o => o.sale_number).filter(Boolean))]
   const esExportacion = esOrdenExportacion(cooperative, orders)
-  const tr = transporteOrdenSalida(extra, tramos)
+  const tr = transporteOrdenSalida(extra, tramos, carga)
   // Precinto de aduana: su propio campo del contenedor (antes se imprimía
   // "N° Sello" con esta etiqueta, distinto de lo que muestra el Packing List).
-  const precintoAduana = container?.extra_data?.precinto_aduana ?? null
+  const precintoAduana = precintoAduanaDe(cooperative, container, carga) ?? null
 
   const rowsHTML = rows.map(r => `<tr>
     <td style="text-align:center">${r.n}</td>
@@ -125,6 +135,7 @@ export function buildPrintHTMLOrdenSalida(cooperative, container, dispatch, orde
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${coopName}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_ORDEN_SALIDA}</div>
+      ${codigoFormatoHTML(cooperative, 'orden_salida')}
     </div>
     <div class="formato-meta">
       ${metaRow('RUC', ruc)}
@@ -133,11 +144,11 @@ export function buildPrintHTMLOrdenSalida(cooperative, container, dispatch, orde
       ${metaRow('Vendedor / Exportador', coopName)}
       ${metaRow(tr.guiaLabel, tr.guia)}
       ${metaRow('Autorizado por', extra.autorizado_por)}
-      ${metaRow('Destino / Puerto', container?.destination_port)}
+      ${metaRow(cooperative?.features?.puertoContenedorLabel ?? 'Destino / Puerto', container?.destination_port)}
     </div>
   </div>
 
-  ${dispatch?.temperature_at_load != null || dispatch?.humidity_at_load != null ? `<p style="font-size:9px;margin:4px 0 0;color:#555">
+  ${!cooperative?.features?.sinTempHumedadDespacho && (dispatch?.temperature_at_load != null || dispatch?.humidity_at_load != null) ? `<p style="font-size:9px;margin:4px 0 0;color:#555">
     Informativo -- ${dispatch?.temperature_at_load != null ? `Temperatura al cargar: ${dispatch.temperature_at_load}°C` : ''}${dispatch?.temperature_at_load != null && dispatch?.humidity_at_load != null ? ' · ' : ''}${dispatch?.humidity_at_load != null ? `Humedad relativa al cargar: ${dispatch.humidity_at_load}%` : ''}
   </p>` : ''}
 
@@ -198,18 +209,21 @@ export function ordenSalidaPdf(cooperative, container, dispatch, orders, rows, t
 export function ordenSalidaExcel(cooperative, container, dispatch, orders, rows, totals, carga, tramos) {
   const extra = dispatch?.extra_data ?? {}
   const esExportacion = esOrdenExportacion(cooperative, orders)
-  const tr = transporteOrdenSalida(extra, tramos)
-  const precintoAduana = container?.extra_data?.precinto_aduana ?? ''
+  const tr = transporteOrdenSalida(extra, tramos, carga)
+  const precintoAduana = precintoAduanaDe(cooperative, container, carga) ?? ''
   const aoa = [
     ['ORDEN DE SALIDA DE PRODUCTOS'],
+    ...codigoFormatoExcelRows(cooperative, 'orden_salida'),
     ['RUC:', cooperative?.ruc ?? ''],
     ['N° de documento:', extra.documento_number ?? ''],
     ['Fecha:', dispatch?.dispatch_date ?? ''],
     [`${tr.guiaLabel}:`, tr.guia ?? ''],
     ['Autorizado por:', extra.autorizado_por ?? ''],
-    ['Destino / Puerto:', container?.destination_port ?? ''],
-    ['Temperatura al cargar (°C) [informativo]:', dispatch?.temperature_at_load ?? ''],
-    ['Humedad relativa al cargar (%) [informativo]:', dispatch?.humidity_at_load ?? ''],
+    [`${cooperative?.features?.puertoContenedorLabel ?? 'Destino / Puerto'}:`, container?.destination_port ?? ''],
+    ...(cooperative?.features?.sinTempHumedadDespacho ? [] : [
+      ['Temperatura al cargar (°C) [informativo]:', dispatch?.temperature_at_load ?? ''],
+      ['Humedad relativa al cargar (%) [informativo]:', dispatch?.humidity_at_load ?? ''],
+    ]),
     [],
     ['Empresa de transporte:', tr.empresa ?? ''],
     ['G.R. transportista:', tr.grTransp ?? ''],

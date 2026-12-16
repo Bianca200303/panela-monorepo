@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx'
 import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
 import { loadLimpiezaAmbientesAreas } from '@panela/core/lib/formConfig'
-import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, daysInMonth, monthsBetween, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, monthsBetween, escapeHtml, resolveOrderWorkRange, daysOfMonthInRange, fmtDate, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 
 export const FORMAT_TITLE_LIMPIEZA_AMBIENTES = 'CONTROL DEL PROGRAMA DE LIMPIEZA Y SANITIZACIÓN DE AMBIENTES'
 
@@ -19,15 +19,13 @@ export const CLEANING_CHECK_LABELS = { limpieza: 'Limpieza', sanitizacion: 'Sani
 
 // Formato físico SIG-GIA-RG-002: registro mensual de planta (independiente
 // de cualquier orden, igual criterio que Salud e Higiene del Personal) -- 1
-// control por (año, mes), con una grilla área/elemento × día del mes. Para
-// el documento de una orden se cruzan por mes los controles cuyo (año, mes)
-// cae dentro del rango de trabajo de esa orden.
-export async function fetchControlLimpiezaAmbientesData(order) {
-  const fechaDesde = order?.tamizado_fecha_inicio ?? order?.envasado_fecha_inicio
-    ?? order?.envasado_fecha_fin ?? order?.tamizado_fecha_fin ?? null
-  const fechaHasta = order?.envasado_fecha_fin ?? order?.tamizado_fecha_fin
-    ?? order?.envasado_fecha_inicio ?? order?.tamizado_fecha_inicio ?? null
-  if (!fechaDesde || !fechaHasta) return { blocks: [] }
+// control por (año, mes), con una grilla área/elemento × día del mes.
+// El documento imprime solo los días del período [desde, hasta]: por
+// defecto el rango de trabajo de la orden, editable en Documentos
+// (needsRangoFechas, punto 11 Norandino).
+export async function fetchControlLimpiezaAmbientesData(order, _kgPerQuintal, _batch, _tipo, rango) {
+  const { desde: fechaDesde, hasta: fechaHasta } = rango ?? await resolveOrderWorkRange(order)
+  if (!fechaDesde || !fechaHasta) return { blocks: [], desde: null, hasta: null }
 
   const months = monthsBetween(fechaDesde, fechaHasta)
   const orFilter = months.map(m => `and(year.eq.${m.year},month.eq.${m.month})`).join(',')
@@ -64,11 +62,11 @@ export async function fetchControlLimpiezaAmbientesData(order) {
     }
   })
 
-  return { blocks }
+  return { blocks, desde: fechaDesde, hasta: fechaHasta }
 }
 
-function buildLimpiezaAmbientesBlockHTML(block) {
-  const days = Array.from({ length: daysInMonth(block.year, block.month) }, (_, i) => i + 1)
+function buildLimpiezaAmbientesBlockHTML(block, desde, hasta) {
+  const days = daysOfMonthInRange(block.year, block.month, desde, hasta)
   const dayHeaders = days.map(d => `<th style="font-size:7px;padding:1px;width:16px">${d}</th>`).join('')
 
   const rows = []
@@ -125,17 +123,19 @@ export function buildPrintHTMLControlLimpiezaAmbientes(order, containerNumber, d
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${COOPERATIVE?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_LIMPIEZA_AMBIENTES}</div>
+      ${codigoFormatoHTML(COOPERATIVE, 'control_limpieza_ambientes')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">Planta:</span> Panela</div>
       <div><span class="meta-label">Ref:</span> ${order?.client_order_number ?? order?.order_code ?? '—'} / ${containerNumber ?? '—'}</div>
       <div><span class="meta-label">Cliente:</span> ${clientName}</div>
+      <div><span class="meta-label">Período:</span> ${data.desde ? `${fmtDate(data.desde)} — ${fmtDate(data.hasta)}` : '—'}</div>
     </div>
   </div>
 
   ${blocks.length === 0
-    ? '<p style="font-size:12px;margin-top:10px">No se encontraron controles de limpieza de ambientes en los meses de trabajo de esta orden.</p>'
-    : blocks.map(buildLimpiezaAmbientesBlockHTML).join('')}
+    ? '<p style="font-size:12px;margin-top:10px">No se encontraron controles de limpieza de ambientes en el período seleccionado.</p>'
+    : blocks.map(b => buildLimpiezaAmbientesBlockHTML(b, data.desde, data.hasta)).join('')}
 
   ${firmasHTML ? `<div class="formato-firmas">${firmasHTML}</div>` : ''}
 </body>
@@ -146,18 +146,19 @@ export function controlLimpiezaAmbientesPdf(order, containerNumber, data, firman
   return buildPrintHTMLControlLimpiezaAmbientes(order, containerNumber, data, firmantes)
 }
 
-export function controlLimpiezaAmbientesExcel(order, containerNumber, { blocks }) {
+export function controlLimpiezaAmbientesExcel(order, containerNumber, { blocks, desde, hasta }) {
   const aoa = [
     ['CONTROL DEL PROGRAMA DE LIMPIEZA Y SANITIZACIÓN DE AMBIENTES'],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'control_limpieza_ambientes'),
     ['Planta:', 'Panela'],
     ['Ref:', `${order?.client_order_number ?? order?.order_code ?? ''} / ${containerNumber ?? ''}`],
     ['Cliente:', order?.plant_clients?.name ?? ''],
+    ['Período:', desde ? `${fmtDate(desde)} - ${fmtDate(hasta)}` : ''],
     [],
   ]
 
   for (const block of blocks) {
-    const nDays = new Date(block.year, block.month, 0).getDate()
-    const days = Array.from({ length: nDays }, (_, i) => i + 1)
+    const days = daysOfMonthInRange(block.year, block.month, desde, hasta)
     aoa.push([`${block.year}-${String(block.month).padStart(2, '0')}`, `Responsable: ${block.responsiblePerson ?? ''}`])
     aoa.push(['Área / Elemento', ...days])
     for (const area of block.areas) {

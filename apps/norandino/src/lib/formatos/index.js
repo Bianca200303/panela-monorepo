@@ -30,6 +30,9 @@ import { fetchResumenTrazabilidadData, resumenTrazabilidadPdf, resumenTrazabilid
 // 05.-, 06.-, 08.-, 09.-, 11.- a 16.-); Orden de Salida y Packing List no
 // tienen número en esa serie (son documentos de logística/embarque), van al
 // final.
+// fetchPorRango (punto 25): solo los controles que se registran por fecha/mes
+// en Controles, independientes de la orden -- permite emitirlos desde
+// Controles sin orden (EmitirControlModal). Los demás pertenecen a una orden.
 export const QUICK_DOCS = [
   {
     key: 'orden_produccion',
@@ -91,6 +94,7 @@ export const QUICK_DOCS = [
     category: 'hys',
     needsFirmantes: true,
     fetchData: fetchControlSaludHigienePersonalData,
+    fetchPorRango: (rango) => fetchControlSaludHigienePersonalData(null, rango),
     buildPdfHtml: controlSaludHigienePersonalPdf,
     buildExcel: controlSaludHigienePersonalExcel,
   },
@@ -99,7 +103,9 @@ export const QUICK_DOCS = [
     label: 'Control de Limpieza y Sanitización de Ambientes',
     category: 'hys',
     needsFirmantes: true,
+    needsRangoFechas: true,
     fetchData: fetchControlLimpiezaAmbientesData,
+    fetchPorRango: (rango) => fetchControlLimpiezaAmbientesData(null, null, null, null, rango),
     buildPdfHtml: controlLimpiezaAmbientesPdf,
     buildExcel: controlLimpiezaAmbientesExcel,
   },
@@ -108,7 +114,9 @@ export const QUICK_DOCS = [
     label: 'Control de Limpieza y Sanitización de Equipos - Utensilios',
     category: 'hys',
     needsFirmantes: true,
+    needsRangoFechas: true,
     fetchData: fetchControlLimpiezaEquiposData,
+    fetchPorRango: (rango) => fetchControlLimpiezaEquiposData(null, null, null, null, rango),
     buildPdfHtml: controlLimpiezaEquiposPdf,
     buildExcel: controlLimpiezaEquiposExcel,
   },
@@ -123,9 +131,10 @@ export const QUICK_DOCS = [
     // usa QuickDocsModal.jsx para cualquier doc de esta
     // lista (fetchData(order, kgPerQuintal, batch, tipo), buildPdfHtml(order,
     // containerNumber, data, firmantes)).
-    fetchData: (order, kgPerQuintal, batch, tipo) => fetchControlVerificacionLimpiezaData(COOPERATIVE, order, kgPerQuintal),
+    fetchData: (order) => fetchControlVerificacionLimpiezaData(COOPERATIVE, order),
+    fetchPorRango: (rango) => fetchControlVerificacionLimpiezaData(COOPERATIVE, null, rango),
     buildPdfHtml: (order, containerNumber, data, firmantes) => controlVerificacionLimpiezaPdf(COOPERATIVE, order, containerNumber, data, firmantes),
-    buildExcel: controlVerificacionLimpiezaExcel,
+    buildExcel: (order, containerNumber, data) => controlVerificacionLimpiezaExcel(COOPERATIVE, order, containerNumber, data),
   },
   {
     key: 'control_cloro_residual',
@@ -133,6 +142,7 @@ export const QUICK_DOCS = [
     category: 'hys',
     needsFirmantes: true,
     fetchData: fetchControlCloroResidualData,
+    fetchPorRango: (rango) => fetchControlCloroResidualData(null, rango),
     buildPdfHtml: controlCloroResidualPdf,
     buildExcel: controlCloroResidualExcel,
   },
@@ -142,6 +152,7 @@ export const QUICK_DOCS = [
     category: 'hys',
     needsFirmantes: true,
     fetchData: fetchControlPlagasData,
+    fetchPorRango: (rango) => fetchControlPlagasData(null, rango),
     buildPdfHtml: controlPlagasPdf,
     buildExcel: controlPlagasExcel,
   },
@@ -179,3 +190,7 @@ export const QUICK_DOCS = [
 // Documentos de campo por orden (pestaña Campo de QuickDocsModal) -- misma
 // lista para las dos cooperativas, ver packages/core/src/lib/formatos/fieldDocs.js.
 export const FIELD_DOCS = buildFieldDocs(COOPERATIVE)
+
+// Documentos cuyo código oficial edita el admin en Catálogos → Códigos de
+// formato.
+export const DOCUMENTOS_CODIGO = QUICK_DOCS.map(d => ({ key: d.key, label: typeof d.label === 'function' ? d.label(null) : d.label }))

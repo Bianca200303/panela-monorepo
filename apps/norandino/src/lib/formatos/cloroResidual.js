@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx'
 import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
 import { loadCloroResidualPuntos } from '@panela/core/lib/formConfig'
-import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 
 export const FORMAT_TITLE_CLORO_RESIDUAL = 'CONTROL DE CLORO RESIDUAL'
 export const CHLORINE_RESIDUAL_MIN_PPM = 0.5
@@ -15,8 +15,7 @@ export const CHLORINE_RESIDUAL_MIN_PPM = 0.5
 // exacta contra el rango de trabajo de la orden, mismo criterio que
 // Higiene/Verificación.
 //
-// Los puntos de control (antes 3 fijos harcodeados) salen de
-// form_configurations -- configurable por cooperativa, ver
+// Los puntos de control salen de listasControles.js de esta app, ver
 // lib/formConfig.js loadCloroResidualPuntos(COOPERATIVE). El punto (texto libre) es a
 // la vez lo que se guarda en point_code y lo que se muestra.
 // dateRange ({ desde, hasta }) opcional -- lo pasa el Resumen de
@@ -108,6 +107,7 @@ export function buildPrintHTMLControlCloroResidual(order, containerNumber, data,
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${COOPERATIVE?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_CLORO_RESIDUAL}</div>
+      ${codigoFormatoHTML(COOPERATIVE, 'control_cloro_residual')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">Planta:</span> Panela</div>
@@ -132,6 +132,7 @@ export function controlCloroResidualPdf(order, containerNumber, data, firmantes)
 export function controlCloroResidualExcel(order, containerNumber, { blocks, points }) {
   const aoa = [
     ['CONTROL DE CLORO RESIDUAL'],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'control_cloro_residual'),
     ['Planta:', 'Panela'],
     ['Ref:', `${order?.client_order_number ?? order?.order_code ?? ''} / ${containerNumber ?? ''}`],
     ['Cliente:', order?.plant_clients?.name ?? ''],

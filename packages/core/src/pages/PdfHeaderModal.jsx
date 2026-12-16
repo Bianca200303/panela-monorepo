@@ -159,7 +159,7 @@ export default function PdfHeaderModal({ order, container, data, loading, client
                           <td style={{ padding: '7px 10px', color: 'var(--text-strong)', whiteSpace: 'nowrap' }}>{b.boxes_count ?? '—'}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--text-strong)', whiteSpace: 'nowrap' }}>{totalKg}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--text-strong)', textAlign: 'center' }}>{b.pallet_count ?? '—'}</td>
-                          <td style={{ padding: '7px 10px', color: 'var(--text-strong)', whiteSpace: 'nowrap' }}>{b.best_before_date ? b.best_before_date.slice(0, 4) : '—'}</td>
+                          <td style={{ padding: '7px 10px', color: 'var(--text-strong)', whiteSpace: 'nowrap' }}>{b.best_before_date || '—'}</td>
                           <td style={{ padding: '7px 10px', color: '#000' }}>{b.description || '—'}</td>
                         </tr>
                       )

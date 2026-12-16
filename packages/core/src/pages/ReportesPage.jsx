@@ -12,6 +12,7 @@ import { ComposableMap, Geographies, Geography, Marker } from 'react-simple-maps
 import { loteBunques, BUNQUE_ALLOCATIONS_SELECT } from '../lib/loteHelpers'
 import { getLoteLabelPlural, getLoteLabelPluralLower } from '../lib/labels'
 import { fetchStockSummary } from '../lib/stockHelpers'
+import ReportePanelaRecibida from './ReportePanelaRecibida'
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 
@@ -192,7 +193,7 @@ export default function ReportesPage() {
   const [searchParams] = useSearchParams()
   const [loading, setLoading]           = useState(true)
   const [error, setError]               = useState('')
-  const [tab, setTab]                   = useState(searchParams.get('tab') === 'calidad' ? 'calidad' : 'ordenes')
+  const [tab, setTab]                   = useState(['calidad', 'recibida'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'ordenes')
   const [period, setPeriod]             = useState('all')
   const [hoveredMarker, setHoveredMarker] = useState(null)
 
@@ -712,10 +713,11 @@ ${BUNQUE_ALLOCATIONS_SELECT}
       </div>
 
       {/* ── Tabs de detalle ────────────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
         {[
           ['ordenes',  'Órdenes de producción'],
           ['calidad',  'Evaluaciones de calidad'],
+          ['recibida', 'Panela recibida'],
         ].map(([v, lbl]) => (
           <button key={v} className={`btn small ${tab === v ? 'primary' : 'outline'}`} onClick={() => setTab(v)}>{lbl}</button>
         ))}
@@ -854,6 +856,9 @@ ${BUNQUE_ALLOCATIONS_SELECT}
           </div>
         </div>
       )}
+
+      {/* ── Tab: Panela recibida ──────────────────────────────────────────────── */}
+      {tab === 'recibida' && <ReportePanelaRecibida />}
     </div>
   )
 }

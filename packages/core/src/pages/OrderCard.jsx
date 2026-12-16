@@ -302,10 +302,19 @@ export default function OrderCard({ order, stockItems, processingLimits, kgPerQu
                         {list.map(c => {
                           const st = controlStatus[pb.id]?.[c.key]
                           const state = st?.state
-                          const detail = !st ? '' : state === 'ok' ? `${st.count} registro${st.count === 1 ? '' : 's'}` : state === 'sin_terminar' ? 'sin terminar' : 'sin registro'
-                          const cls = state === 'ok' ? 'ok' : state ? 'pending' : ''
+                          // Un control sin registro es una tarea por hacer, no una
+                          // alerta: se muestra como botón azul "+ Registrar" (con
+                          // la orden cerrada no hay acción, queda "sin registro").
+                          // "sin terminar" sí es un pendiente real: ámbar con reloj.
+                          const sinRegistro = !!state && state !== 'ok' && state !== 'sin_terminar'
+                          const detail = !st ? ''
+                            : state === 'ok' ? `${st.count} registro${st.count === 1 ? '' : 's'}`
+                            : state === 'sin_terminar' ? 'sin terminar'
+                            : readOnly ? 'sin registro' : 'Registrar'
+                          const cls = state === 'ok' ? 'ok' : state === 'sin_terminar' ? 'pending' : sinRegistro ? 'todo' : ''
+                          const icon = state === 'ok' ? 'check' : state === 'sin_terminar' ? 'clock' : sinRegistro && !readOnly ? 'plus' : 'circle'
                           const content = (<>
-                            <Icon name={state === 'ok' ? 'check' : state ? 'alertTriangle' : 'circle'} size={13} />
+                            <Icon name={icon} size={13} />
                             <span>{c.label}</span>
                             {detail && <span className="control-chip-detail">{detail}</span>}
                           </>)

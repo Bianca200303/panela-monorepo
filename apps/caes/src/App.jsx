@@ -26,6 +26,7 @@ import RecepcionPage from '@panela/core/pages/RecepcionPage'
 import OrdenesPage from './pages/OrdenesPage'
 import EmbarquePage from './pages/EmbarquePage'
 import CatalogosPage from '@panela/core/pages/CatalogosPage'
+import { DOCUMENTOS_CODIGO } from './lib/formatos'
 import VerificacionLimpiezaPage from '@panela/core/pages/VerificacionLimpiezaPage'
 
 function ProtectedRoute({ children }) {
@@ -77,7 +78,7 @@ export default function App() {
             <Route path="ordenes" element={<OrdenesPage />} />
             <Route path="bunques" element={<BunquesPage />} />
             <Route path="embarque" element={<EmbarquePage />} />
-            <Route path="catalogos" element={<CatalogosPage />} />
+            <Route path="catalogos" element={<CatalogosPage documentosCodigo={DOCUMENTOS_CODIGO} />} />
             <Route path="reportes" element={<ReportesPage />} />
             <Route path="higiene-caes" element={<HigienePersonalCaesPage />} />
             <Route path="limpieza-general" element={<LimpiezaGeneralPage />} />

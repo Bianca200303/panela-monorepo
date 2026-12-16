@@ -7,6 +7,8 @@ import LimpiezaEquiposPage from './LimpiezaEquiposPage'
 import VerificacionLimpiezaPage from '@panela/core/pages/VerificacionLimpiezaPage'
 import CloroResidualPage from './CloroResidualPage'
 import ControlPlagasPage from './ControlPlagasPage'
+import EmitirControlModal from '@panela/core/components/EmitirControlModal'
+import { QUICK_DOCS } from '../lib/formatos'
 
 // Hub de "Controles SIG" -- ver comentario largo original en el
 // ControlesPage.jsx compartido (web-react/src/pages/, todavía existe ahí
@@ -16,13 +18,15 @@ import ControlPlagasPage from './ControlPlagasPage'
 // ControlPlagasCaesPage, y los 5 tabs BPM/HYS de Fase 2 que no tienen
 // equivalente acá) -- Norandino siempre usa su propia variante, no hace
 // falta el ternario por feature flag.
+// 5º elemento: key del documento en QUICK_DOCS que se emite desde la pestaña
+// (botón "Emitir", por rango de fechas y sin orden -- punto 25).
 const TABS = [
-  ['higiene', 'Higiene', HigienePage, 'hys'],
-  ['limpieza-ambientes', 'Limpieza Ambientes', LimpiezaAmbientesPage, 'hys'],
-  ['limpieza-equipos', 'Limpieza Equipos', LimpiezaEquiposPage, 'hys'],
-  ['verificacion-limpieza', COOPERATIVE?.features?.verificacionLimpiezaTab ?? 'Verificación Limpieza', VerificacionLimpiezaPage, 'hys'],
-  ['cloro-residual', 'Cloro Residual', CloroResidualPage, 'hys'],
-  ['plagas', 'Control de Plagas', ControlPlagasPage, 'hys'],
+  ['higiene', 'Higiene', HigienePage, 'hys', 'control_salud_higiene_personal'],
+  ['limpieza-ambientes', 'Limpieza Ambientes', LimpiezaAmbientesPage, 'hys', 'control_limpieza_ambientes'],
+  ['limpieza-equipos', 'Limpieza Equipos', LimpiezaEquiposPage, 'hys', 'control_limpieza_equipos'],
+  ['verificacion-limpieza', COOPERATIVE?.features?.verificacionLimpiezaTab ?? 'Verificación Limpieza', VerificacionLimpiezaPage, 'hys', 'control_verificacion_limpieza'],
+  ['cloro-residual', 'Cloro Residual', CloroResidualPage, 'hys', 'control_cloro_residual'],
+  ['plagas', 'Control de Plagas', ControlPlagasPage, 'hys', 'control_plagas'],
 ]
 
 const GROUP_LABELS = { bpm: 'BPM', hys: 'Higiene y Saneamiento' }
@@ -30,13 +34,16 @@ const GROUP_LABELS = { bpm: 'BPM', hys: 'Higiene y Saneamiento' }
 export default function ControlesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [tab, setTab] = useState(searchParams.get('tab') ?? TABS[0][0])
+  const [emitirDoc, setEmitirDoc] = useState(null)
 
   function selectTab(value) {
     setTab(value)
     setSearchParams({ tab: value })
   }
 
-  const ActiveComponent = TABS.find(([v]) => v === tab)?.[2] ?? TABS[0][2]
+  const activeTab = TABS.find(([v]) => v === tab) ?? TABS[0]
+  const ActiveComponent = activeTab[2]
+  const activeDoc = QUICK_DOCS.find(d => d.key === activeTab[4] && d.fetchPorRango)
 
   const tabButton = ([v, lbl]) => (
     <button key={v} className={`btn small ${tab === v ? 'primary' : 'outline'}`} onClick={() => selectTab(v)}>{lbl}</button>
@@ -46,6 +53,7 @@ export default function ControlesPage() {
     <div>
       <div className="page-header">
         <h2>Controles de planta de envasado</h2>
+        {activeDoc && <button className="btn primary" onClick={() => setEmitirDoc(activeDoc)}>Emitir</button>}
       </div>
 
       {['bpm', 'hys'].map(group => {
@@ -64,6 +72,8 @@ export default function ControlesPage() {
       })}
 
       <ActiveComponent />
+
+      {emitirDoc && <EmitirControlModal doc={emitirDoc} onClose={() => setEmitirDoc(null)} />}
     </div>
   )
 }

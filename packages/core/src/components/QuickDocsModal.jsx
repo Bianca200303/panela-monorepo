@@ -6,6 +6,7 @@ import { trackAction } from '../lib/usage'
 import { useCooperative } from '../lib/cooperativeContext'
 import { loteLabel, isOrderNacional } from '../lib/loteHelpers'
 import { getLoteLabel, getLoteLabelPluralLower } from '../lib/labels'
+import DateInput from './DateInput'
 
 // Agrupación visual de la lista por categoría (category en cada entrada de
 // QUICK_DOCS, ver lib/formatos/index.js de cada app) -- mismo criterio y
@@ -57,6 +58,12 @@ export default function QuickDocsModal({ order, containerNumber, kgPerQuintal, i
   const [bulkProgress, setBulkProgress] = useState(null) // { current, total, label }
   const [bulkResult, setBulkResult] = useState('')
   const [pdfGenerating, setPdfGenerating] = useState(false)
+  // Período editable (needsRangoFechas, hoy Limpieza de Ambientes/Equipos de
+  // Norandino): el documento trae su rango predeterminado (el de la orden)
+  // en docData.desde/hasta; si el usuario lo cambia se vuelve a pedir el dato
+  // con el rango nuevo, sin cerrar el documento.
+  const [rangoError, setRangoError] = useState('')
+  const [rangoLoading, setRangoLoading] = useState(false)
 
   // Selector de lote: solo lo usan los documentos con needsLoteSelector
   // (hoy, Resumen de Trazabilidad) -- ver quickDocs.js. Con
@@ -95,6 +102,7 @@ export default function QuickDocsModal({ order, containerNumber, kgPerQuintal, i
     setShowPreview(false)
     setPendingLoteDoc(null)
     setPendingTipoDoc(null)
+    setRangoError('')
     setLoading(true)
     try {
       const d = QUICK_DOCS.find(x => x.key === key)
@@ -141,6 +149,28 @@ export default function QuickDocsModal({ order, containerNumber, kgPerQuintal, i
     if (initialDocKey) chooseLote(initialDocKey, initialBatch)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialDocKey, initialBatch])
+
+  const rangoInvalido = !!doc?.needsRangoFechas && (rangoLoading || !!rangoError || !docData?.desde || !docData?.hasta)
+
+  const changeRango = async (field, value) => {
+    const next = { desde: docData?.desde ?? '', hasta: docData?.hasta ?? '', [field]: value }
+    setRangoError('')
+    if (!next.desde || !next.hasta) { setDocData(prev => ({ ...prev, [field]: value })); return }
+    if (next.desde > next.hasta) {
+      setDocData(prev => ({ ...prev, [field]: value }))
+      setRangoError('La fecha "Desde" no puede ser posterior a "Hasta".')
+      return
+    }
+    setRangoLoading(true)
+    try {
+      const data = await doc.fetchData(order, kgPerQuintal, undefined, undefined, next)
+      setDocData(data)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setRangoLoading(false)
+    }
+  }
 
   const addFirmante    = () => setFirmantes(prev => [...prev, { nombre: '', cargo: '' }])
   const updateFirmante = (i, field, value) => setFirmantes(prev => prev.map((f, idx) => idx === i ? { ...f, [field]: value } : f))
@@ -307,6 +337,20 @@ export default function QuickDocsModal({ order, containerNumber, kgPerQuintal, i
                 <button className="btn small outline" onClick={() => { setDocKey(null); setDocData(null) }}>‹ Volver</button>
               </div>
 
+              {doc.needsRangoFechas && (
+                <div className="grid two" style={{ gap: 8, marginBottom: 14 }}>
+                  <div className="field" style={{ margin: 0 }}>
+                    <label>Desde</label>
+                    <DateInput value={docData.desde ?? ''} onChange={e => changeRango('desde', e.target.value)} disabled={rangoLoading} />
+                  </div>
+                  <div className="field" style={{ margin: 0 }}>
+                    <label>Hasta</label>
+                    <DateInput value={docData.hasta ?? ''} onChange={e => changeRango('hasta', e.target.value)} disabled={rangoLoading} />
+                  </div>
+                  {rangoError && <span className="field-error" style={{ gridColumn: '1 / -1' }}>{rangoError}</span>}
+                </div>
+              )}
+
               {doc.needsFirmantes && (
                 <div className="card" style={{ marginBottom: 14, padding: '12px 14px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -339,8 +383,8 @@ export default function QuickDocsModal({ order, containerNumber, kgPerQuintal, i
 
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="btn outline" onClick={() => setShowPreview(v => !v)}>{showPreview ? 'Ocultar vista previa' : 'Ver'}</button>
-                <button className="btn primary" onClick={handlePdf} disabled={pdfGenerating}>{pdfGenerating ? 'Generando...' : 'Descargar PDF'}</button>
-                <button className="btn outline" onClick={handleExcel}>Descargar Excel</button>
+                <button className="btn primary" onClick={handlePdf} disabled={pdfGenerating || rangoInvalido}>{pdfGenerating ? 'Generando...' : 'Descargar PDF'}</button>
+                <button className="btn outline" onClick={handleExcel} disabled={rangoInvalido}>Descargar Excel</button>
               </div>
 
               {showPreview && (

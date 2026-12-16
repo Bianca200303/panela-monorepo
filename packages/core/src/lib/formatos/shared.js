@@ -44,6 +44,8 @@ export function fmtNum(n, dec = 2) {
 // el cliente/planta reconoce. Se sanea para que sirva como nombre de
 // archivo (sin espacios ni separadores de ruta).
 export function docFileId(order, containerNumber) {
+  // Emisión sin orden (EmitirControlModal): el archivo se nombra por período.
+  if (order?.periodo) return order.periodo.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, '_')
   const orderNum = order?.client_order_number ?? order?.order_code ?? 'orden'
   return `${containerNumber ?? 'SN'}-${orderNum}`
     .replace(/[\\/:*?"<>|]/g, '-')
@@ -174,12 +176,30 @@ export function containerExcelRows(order) {
   return containerNumberApplies(order) ? [['Contenedor N°:', order?.internal_container_number ?? '']] : []
 }
 
-export function buildOrdenHeaderHTML(cooperative, order, certText, title) {
+// Código oficial del formato físico: el editado por el admin en Catálogos
+// (cooperative.codigosFormatoEditados, ver lib/codigosFormato.js) o, si no
+// hay, el de la app (cooperative.codigosFormato). Nada si no tiene código.
+export function codigoFormato(cooperative, key) {
+  return cooperative?.codigosFormatoEditados?.[key] ?? cooperative?.codigosFormato?.[key] ?? null
+}
+
+export function codigoFormatoHTML(cooperative, key) {
+  const codigo = codigoFormato(cooperative, key)
+  return codigo ? `<div style="font-size:10px;font-family:monospace;margin-top:4px">Código: ${escapeHtml(codigo)}</div>` : ''
+}
+
+export function codigoFormatoExcelRows(cooperative, key) {
+  const codigo = codigoFormato(cooperative, key)
+  return codigo ? [['Código:', codigo]] : []
+}
+
+export function buildOrdenHeaderHTML(cooperative, order, certText, title, key = null) {
   const clientName = escapeHtml(order?.plant_clients?.name) ?? '—'
   return `<div class="formato-header">
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${escapeHtml(cooperative?.name) ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${escapeHtml(title)}</div>
+      ${key ? codigoFormatoHTML(cooperative, key) : ''}
     </div>
     <div class="formato-meta">
       ${containerMetaHTML(order)}
@@ -282,6 +302,68 @@ export function monthsBetween(fechaDesde, fechaHasta) {
     cur.setMonth(cur.getMonth() + 1)
   }
   return months
+}
+
+// Rango de trabajo de una orden (inicio de tamizado .. fin de envasado),
+// con los mismos fallbacks que usaban los documentos mensuales. Es el
+// período predeterminado de los reportes con rango editable
+// (needsRangoFechas en QUICK_DOCS).
+export function orderWorkRange(order) {
+  const desde = order?.tamizado_fecha_inicio ?? order?.envasado_fecha_inicio
+    ?? order?.envasado_fecha_fin ?? order?.tamizado_fecha_fin ?? null
+  const hasta = order?.envasado_fecha_fin ?? order?.tamizado_fecha_fin
+    ?? order?.envasado_fecha_inicio ?? order?.tamizado_fecha_inicio ?? null
+  return { desde, hasta }
+}
+
+// Igual que orderWorkRange, pero si la orden todavía no tiene esas fechas
+// (orden en proceso: se llenan solas recién al completarla, ver
+// handleCompleteOrder en OrdenesPage) las toma de la actividad real, con
+// las mismas fuentes que usa el completado: bunques procesados de sus
+// lotes (tamizado) y envasado registrado. Si aún no hay actividad, usa
+// desde la creación de la orden hasta hoy.
+export async function resolveOrderWorkRange(order) {
+  const fromOrder = orderWorkRange(order)
+  if (fromOrder.desde && fromOrder.hasta) return fromOrder
+
+  const batches = order?.plant_production_batches ?? []
+  const batchIds = batches.map(b => b.id).filter(Boolean)
+  const fechas = batches.map(b => b.envasado_registered_at?.slice(0, 10)).filter(Boolean)
+  if (batchIds.length > 0) {
+    const { data: allocations } = await supabase
+      .from('plant_bunque_batch_allocations')
+      .select('plant_batch_bunques ( processed_at )')
+      .in('plant_batch_id', batchIds)
+    for (const a of (allocations ?? [])) {
+      const d = a.plant_batch_bunques?.processed_at?.slice(0, 10)
+      if (d) fechas.push(d)
+    }
+  }
+  if (fromOrder.desde) fechas.push(fromOrder.desde)
+  if (fechas.length > 0) {
+    fechas.sort()
+    return { desde: fechas[0], hasta: fechas[fechas.length - 1] }
+  }
+
+  const now = new Date()
+  const hoy = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const creada = order?.created_at ? new Date(order.created_at) : null
+  const desde = creada
+    ? `${creada.getFullYear()}-${String(creada.getMonth() + 1).padStart(2, '0')}-${String(creada.getDate()).padStart(2, '0')}`
+    : hoy
+  return { desde, hasta: hoy }
+}
+
+// Días (1..31) de un mes que caen dentro de [desde, hasta] (ISO yyyy-mm-dd).
+// Para imprimir solo las columnas del período elegido en una grilla mensual.
+export function daysOfMonthInRange(year, month, desde, hasta) {
+  const mm = String(month).padStart(2, '0')
+  const days = []
+  for (let d = 1; d <= daysInMonth(year, month); d++) {
+    const iso = `${year}-${mm}-${String(d).padStart(2, '0')}`
+    if (iso >= desde && iso <= hasta) days.push(d)
+  }
+  return days
 }
 
 // Igual que monthsBetween pero día por día -- para cruzar registros

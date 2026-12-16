@@ -8,6 +8,7 @@ import { getBunqueLabelPlural, getBunqueLabelPluralLower } from '../lib/labels'
 import Icon from './Icon'
 import Toaster from './Toaster'
 import { trackScreen } from '../lib/usage'
+import { loadCodigosFormato } from '../lib/codigosFormato'
 
 export default function Layout() {
   const COOPERATIVE = useCooperative()
@@ -35,6 +36,14 @@ export default function Layout() {
         if (!error) setHasActiveCampaign(data.length > 0)
       })
   }, [webUser, COOPERATIVE.id, location.pathname, location.search])
+
+  // Códigos de formato editados por el admin: se cargan una vez al entrar,
+  // los generadores de documentos los leen de la cooperativa. Con error se
+  // siguen usando los códigos por defecto de la app.
+  useEffect(() => {
+    if (!webUser) return
+    loadCodigosFormato(COOPERATIVE).catch(err => console.error('loadCodigosFormato', err))
+  }, [webUser, COOPERATIVE])
 
   // Uso del sistema: una pantalla por ruta; las pestañas que viven en la URL
   // (?tab=) cuentan como pantallas propias, ej. /controles/cloro-residual.

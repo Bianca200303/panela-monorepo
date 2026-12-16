@@ -6,7 +6,8 @@ import { useSearchParams } from 'react-router-dom'
 import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../lib/config'
 import { useAuthStore } from '@panela/core/store/authStore'
-import { loadFormConfigs, splitFixedAndExtra, loadKgPerQuintal } from '@panela/core/lib/formConfig'
+import { splitFixedAndExtra, loadKgPerQuintal } from '@panela/core/lib/formConfig'
+import { CONTENEDOR_FIELDS, DESPACHO_FIELDS } from '../lib/formularios'
 import DynamicForm, { validateDynamicForm, getInitialValues } from '@panela/core/components/DynamicForm'
 import { downloadPdfDocument } from '@panela/core/lib/pdfDownload'
 // pendiente de Fase 4 -- todavia vive en el src/ viejo (bucket 3, sin migrar).
@@ -125,12 +126,12 @@ export default function EmbarquePage() {
   // Modal: contenedor
   const [modalContainer, setModalContainer] = useState(null) // { order, existing }
   const [formContainer, setFormContainer]   = useState({})
-  const [containerFields, setContainerFields] = useState([])
+  const containerFields = CONTENEDOR_FIELDS
 
   // Modal: despacho
   const [modalDispatch, setModalDispatch] = useState(null) // { order, container }
   const [formDispatch, setFormDispatch]   = useState({})
-  const [dispatchFields, setDispatchFields] = useState([])
+  const dispatchFields = DESPACHO_FIELDS
   // Kg despachados por lote (plant_dispatch_items) -- uno por cada lote de
   // las órdenes del contenedor, prellenado con lo planificado (loteKg) o con
   // lo ya guardado si se está editando un despacho existente. El total del
@@ -159,10 +160,6 @@ export default function EmbarquePage() {
 
   useEffect(() => {
     loadData()
-    loadFormConfigs(COOPERATIVE, ['contenedor', 'despacho']).then(configs => {
-      setContainerFields(configs.contenedor ?? [])
-      setDispatchFields(configs.despacho ?? [])
-    })
     loadKgPerQuintal(COOPERATIVE).then(setKgPerQuintal)
   }, [])
 

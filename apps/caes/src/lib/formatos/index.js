@@ -103,9 +103,9 @@ const ALL_QUICK_DOCS = [
     // usa QuickDocsModal.jsx para cualquier doc de esta
     // lista (fetchData(order, kgPerQuintal, batch, tipo), buildPdfHtml(order,
     // containerNumber, data, firmantes)).
-    fetchData: (order, kgPerQuintal, batch, tipo) => fetchControlVerificacionLimpiezaData(COOPERATIVE, order, kgPerQuintal),
+    fetchData: (order, kgPerQuintal) => fetchControlVerificacionLimpiezaData(COOPERATIVE, order, kgPerQuintal),
     buildPdfHtml: (order, containerNumber, data, firmantes) => controlVerificacionLimpiezaPdf(COOPERATIVE, order, containerNumber, data, firmantes),
-    buildExcel: controlVerificacionLimpiezaExcel,
+    buildExcel: (order, containerNumber, data) => controlVerificacionLimpiezaExcel(COOPERATIVE, order, containerNumber, data),
   },
   {
     key: 'control_cloro_residual_caes',
@@ -248,3 +248,14 @@ export const QUICK_DOCS = ALL_QUICK_DOCS.filter(d => {
 // Documentos de campo por orden (pestaña Campo de QuickDocsModal) -- misma
 // lista para las dos cooperativas, ver packages/core/src/lib/formatos/fieldDocs.js.
 export const FIELD_DOCS = buildFieldDocs(COOPERATIVE)
+
+// Documentos cuyo código oficial edita el admin en Catálogos → Códigos de
+// formato. El Resumen de Trazabilidad tiene un código distinto para venta
+// nacional y exportación; el Control de la Unidad de Transporte no se genera
+// solo, pero su código se imprime dentro del Resumen.
+export const DOCUMENTOS_CODIGO = [
+  ...QUICK_DOCS.filter(d => d.key !== 'resumen_trazabilidad').map(d => ({ key: d.key, label: typeof d.label === 'function' ? d.label(null) : d.label })),
+  { key: 'resumen_trazabilidad_nacional', label: 'Resumen de Trazabilidad (nacional)' },
+  { key: 'resumen_trazabilidad_exportacion', label: 'Resumen de Trazabilidad (exportación)' },
+  { key: 'control_unidad_transporte', label: 'Control de la Unidad de Transporte' },
+]

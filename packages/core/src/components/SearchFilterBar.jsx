@@ -13,6 +13,7 @@ export default function SearchFilterBar({
   quickRanges, activeRange, onQuickRange,
   filtersActive, onClear,
   style,
+  children, // filtros extra (selects), van entre las fechas y los chips
 }) {
   const hasDateRange = onDateFromChange != null
 
@@ -41,6 +42,8 @@ export default function SearchFilterBar({
           </div>
         </>
       )}
+
+      {children}
 
       {quickRanges && (
         <div className="search-quick-chips">

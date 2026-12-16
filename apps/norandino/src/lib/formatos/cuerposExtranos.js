@@ -3,7 +3,7 @@ import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
 // pendiente de Fase 4 -- todavia vive en el src/ viejo (bucket 3, sin migrar).
 import { loteLabel } from '@panela/core/lib/loteHelpers'
-import { PRINT_STYLES, fmtDate, fmtNum, buildFirmasHTML, quickDocFileName, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, fmtDate, fmtNum, buildFirmasHTML, quickDocFileName, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 // pendiente de Fase 4 -- todavia vive en el src/ viejo (bucket 3, sin migrar).
 import { getLoteLabel } from '@panela/core/lib/labels'
 
@@ -125,6 +125,7 @@ export function buildPrintHTMLControlCuerposExtranos(order, containerNumber, dat
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${COOPERATIVE?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_CONTROL_CUERPOS_EXTRANOS}</div>
+      ${codigoFormatoHTML(COOPERATIVE, 'inspeccion_cuerpos_extranos')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">Nº orden producción:</span> ${order?.client_order_number ?? order?.order_code ?? '—'}</div>
@@ -147,6 +148,7 @@ export function controlCuerposExtranosPdf(order, containerNumber, data, firmante
 export function controlCuerposExtranosExcel(order, containerNumber, { blocks }) {
   const aoa = [
     ['INSPECCIÓN DE CUERPOS EXTRAÑOS'],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'inspeccion_cuerpos_extranos'),
     ['Nº orden producción:', order?.client_order_number ?? order?.order_code ?? ''],
     ['Nº Contenedor:', containerNumber ?? ''],
     ['Cliente:', order?.plant_clients?.name ?? ''],

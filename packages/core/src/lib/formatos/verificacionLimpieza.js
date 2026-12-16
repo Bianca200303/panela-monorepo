@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx'
 import { supabase } from '@panela/core/lib/supabase'
 import { loadVerificacionLimpiezaAreas } from '@panela/core/lib/formConfig'
-import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 
 export const FORMAT_TITLE_VERIFICACION_LIMPIEZA = 'VERIFICACIÓN DEL PROGRAMA DE LIMPIEZA Y SANITIZACIÓN'
 
@@ -19,9 +19,8 @@ export const FORMAT_TITLE_VERIFICACION_LIMPIEZA = 'VERIFICACIÓN DEL PROGRAMA DE
 // más personal, plagas y residuos. Tabla independiente de Ambientes/Equipos
 // aunque varios nombres de área/ítem coincidan -- son auditorías distintas,
 // con su propio código de formato. Las áreas/ítems salen de
-// form_configurations -- configurable por cooperativa (ver migración
-// 20260913150000_verificacion_limpieza_areas_caes.sql para el catálogo de
-// CAES), ver lib/formConfig.js loadVerificacionLimpiezaAreas(). El texto de
+// listasControles.js de cada app (catálogo propio por cooperativa), ver
+// lib/formConfig.js loadVerificacionLimpiezaAreas(). El texto de
 // la nota "Personal *" también difiere palabra por palabra entre
 // cooperativas -- ver cooperative.features.personalCheckNote.
 export function getCleaningVerificationPersonalNote(cooperative) {
@@ -142,6 +141,7 @@ export function buildPrintHTMLControlVerificacionLimpieza(cooperative, order, co
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${cooperative?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_VERIFICACION_LIMPIEZA}</div>
+      ${codigoFormatoHTML(cooperative, 'control_verificacion_limpieza')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">Planta:</span> Panela</div>
@@ -163,9 +163,10 @@ export function controlVerificacionLimpiezaPdf(cooperative, order, containerNumb
   return buildPrintHTMLControlVerificacionLimpieza(cooperative, order, containerNumber, data, firmantes)
 }
 
-export function controlVerificacionLimpiezaExcel(order, containerNumber, { blocks, areas }) {
+export function controlVerificacionLimpiezaExcel(cooperative, order, containerNumber, { blocks, areas }) {
   const aoa = [
     ['VERIFICACIÓN DEL PROGRAMA DE LIMPIEZA Y SANITIZACIÓN'],
+    ...codigoFormatoExcelRows(cooperative, 'control_verificacion_limpieza'),
     ['Planta:', 'Panela'],
     ['Ref:', `${order?.client_order_number ?? order?.order_code ?? ''} / ${containerNumber ?? ''}`],
     ['Cliente:', order?.plant_clients?.name ?? ''],

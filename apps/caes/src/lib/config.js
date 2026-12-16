@@ -1,3 +1,5 @@
+import { LISTAS } from './listasControles'
+
 // Esta app es SIEMPRE CAES -- a diferencia del viejo src/lib/config.js
 // (todavía en el web-react raíz, se borra al final de la migración), acá no
 // hace falta resolver la cooperativa desde VITE_COOPERATIVE_ID: cada app del
@@ -25,6 +27,43 @@ export const COOPERATIVE = {
     verificacionLimpiezaLabel: 'Inspección de Ambientes, Equipos y Personal',
     verificacionLimpiezaTab: 'Inspección Ambientes',
     verificacionLimpiezaNombre: 'inspección',
+  },
+  // Parámetros de cálculo (antes en la tabla form_configurations).
+  // Listas de los controles (áreas, puntos, ítems), ver listasControles.js.
+  listas: LISTAS,
+  parametros: {
+    // Vida útil: 4 años para todas las presentaciones, sin excepciones.
+    vidaUtil: { defaultMonths: 48, overrides: [] },
+    kgPorQuintal: 50,
+    kgPorSacoTamizado: 50,
+    mermaUmbralPct: 5,
+  },
+  // Código oficial de cada formato físico (clave = key del documento en
+  // formatos/index.js), por defecto: el admin puede cambiarlo en Catálogos
+  // (tabla document_format_codes). Solo se imprime en el PDF/Excel generado.
+  // Sin código confirmado en el papel: registro_trazabilidad,
+  // registro_homogenizado_tamizado, control_envasado, orden_salida,
+  // packing_list (exportación).
+  codigosFormato: {
+    control_calidad_lote: 'CAESP-PP-BPM-RE-LPT-001',
+    control_higiene_personal_caes: 'CAESP-PP-HYS-RE-HSP-003',
+    control_limpieza_general: 'CAESP-PP-HYS-RE-HYS-001',
+    control_verificacion_limpieza: 'CAESP-PP-HYS-RE-HYS-002',
+    control_cloro_residual_caes: 'CAESP-PP-HYS-RE-CDA-001',
+    control_plagas_caes: 'CAESP-PP-HYS-RE-CDP-001',
+    monitoreo_tamizado_caes: 'CAESP-PP-BPM-RE-CPR-002',
+    sellado_envasado_caes: 'CAESP-PP-BPM-RE-CPR-003',
+    hermeticidad_envases_caes: 'CAESP-PP-BPM-RE-CPR-007',
+    calibracion_balanzas_caes: 'CAESP-CC-PP-BPM-RE-MYC-002',
+    temp_humedad_ambientes_caes: 'CAESP-PP-BPM-RE-RMP-003',
+    lavado_manos_caes: 'CAESP-PP-HYS-RE-HSP-004',
+    preparacion_soluciones_caes: 'CAESP-PP-HYS-RE-HYS-003',
+    manejo_residuos_caes: 'CAESP-PP-HYS-RE-MDR-001',
+    packing_list_nacional_caes: 'CAESP-PP-BPM-RE-CPR-006',
+    resumen_trazabilidad_nacional: 'CAESP-PP-BPM-RE-TRA-002',
+    resumen_trazabilidad_exportacion: 'CAESP-CC-PP-BPM-RE-EJT-003',
+    // No es un documento generado: su código aparece dentro del Resumen.
+    control_unidad_transporte: 'CAESP-PP-BPM-RE-CUT-001',
   },
 }
 

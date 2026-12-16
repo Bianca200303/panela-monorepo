@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
-import { PRINT_STYLES, fmtNum, enrichRawMaterialEntries, quickDocFileName, buildFirmasHTML, escapeHtml, containerMetaHTML, containerExcelRows } from './shared'
+import { PRINT_STYLES, fmtNum, enrichRawMaterialEntries, quickDocFileName, buildFirmasHTML, escapeHtml, containerMetaHTML, containerExcelRows, codigoFormatoHTML, codigoFormatoExcelRows } from './shared'
 import { loteLabel } from '../loteHelpers'
 import { getLoteLabel, getBunqueLabel } from '../labels'
 import { buildRegistroTrazabilidadRows, fetchOrderCertNames } from './registroTrazabilidad'
@@ -200,6 +200,7 @@ export function buildPrintHTMLRegistroHomogenizadoTamizado(cooperative, order, c
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${cooperative?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_REGISTRO_HOMOGENIZADO_TAMIZADO}</div>
+      ${codigoFormatoHTML(cooperative, 'registro_homogenizado_tamizado')}
     </div>
     <div class="formato-meta">
       ${containerMetaHTML(order)}
@@ -228,6 +229,7 @@ export function registroHomogenizadoTamizadoExcel(cooperative, order, containerN
   const certText = certNames?.length > 0 ? certNames.join(' - ').toUpperCase() : ''
   const aoa = [
     ['REGISTRO DE HOMOGENIZADO Y TAMIZADO'],
+    ...codigoFormatoExcelRows(cooperative, 'registro_homogenizado_tamizado'),
     ...containerExcelRows(order),
     ['Nº de venta:', order?.sale_number ?? ''],
     ['Producto:', order?.product ?? ''],

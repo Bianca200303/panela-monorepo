@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx'
 import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
-import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, daysInMonth, monthsBetween, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, buildFirmasHTML, quickDocFileName, MONTH_NAMES, daysInMonth, monthsBetween, escapeHtml, codigoFormatoHTML, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 
 export const FORMAT_TITLE_HIGIENE_PERSONAL_CAES = 'CONTROL DE HIGIENE DEL PERSONAL'
 
@@ -141,6 +141,7 @@ export function buildPrintHTMLControlHigienePersonalCaes(order, containerNumber,
     <div style="text-align:center;margin-bottom:8px">
       <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px">${COOPERATIVE?.name ?? ''}</div>
       <div style="font-size:15px;font-weight:800;margin-top:4px;text-transform:uppercase">${FORMAT_TITLE_HIGIENE_PERSONAL_CAES}</div>
+      ${codigoFormatoHTML(COOPERATIVE, 'control_higiene_personal_caes')}
     </div>
     <div class="formato-meta">
       <div><span class="meta-label">Planta:</span> Panela</div>
@@ -165,6 +166,7 @@ export function controlHigienePersonalCaesPdf(order, containerNumber, data, firm
 export function controlHigienePersonalCaesExcel(order, containerNumber, { blocks }) {
   const aoa = [
     [FORMAT_TITLE_HIGIENE_PERSONAL_CAES],
+    ...codigoFormatoExcelRows(COOPERATIVE, 'control_higiene_personal_caes'),
     ['Planta:', 'Panela'],
     ['Ref:', `${order?.client_order_number ?? order?.order_code ?? ''} / ${containerNumber ?? ''}`],
     ['Cliente:', order?.plant_clients?.name ?? ''],

@@ -15,6 +15,7 @@ import { getLoteLabelLower, getLoteLabelPluralLower, getBunqueLabelPluralLower }
 import { useConfirm } from '../hooks/useConfirm'
 import { useAuthStore } from '../store/authStore'
 import { toast } from '../lib/toast'
+import CodigosFormatoSection from '../components/CodigosFormatoSection'
 
 // Gestión de catálogos de planta: clientes, marcas, productos (SKU/CODPROD)
 // y los valores predeterminados de presentación por cliente. Son datos que
@@ -33,7 +34,9 @@ const emptyFormCliente = { name: '', code: '' }
 const emptyFormDefaults = { client_id: '', default_packaging_type: '', default_units_per_box: '', default_packaging_kg: '', default_pallet_count: '' }
 // El producto no está amarrado a un cliente: sirve para cualquier orden.
 const emptyFormProducto = { code: '', description: '', brand_id: '', packaging_type: 'bolsa', packaging_kg: '' }
-const emptyFormPersonal = { first_name: '', last_name: '' }
+const emptyFormPersonal = { first_name: '', last_name: '', dni: '', funcion: '' }
+// Funciones sugeridas del personal de planta (texto libre igual).
+const FUNCIONES_PERSONAL = ['Operario', 'Supervisor']
 const emptyFormCampaign = { id: null, year: '', start_date: '', end_date: '', reference_quota_kg: '', outlier_factor: '5', change_factor: '3' }
 // Avisos de cupo de la campaña (20261109110000_campanas_parametros_aviso_cupo.sql):
 // referencia vacía = automática (mediana); factores > 1.
@@ -77,7 +80,10 @@ const TAB_GROUPS = [
   { label: 'Certificación y personal', tabs: [['certificaciones', 'Certificaciones', 'award'], ['personal', 'Personal de planta', 'users'], ['trabajadores', 'Trabajadores certificados', 'badgeCheck']] },
   { label: 'Producción', tabs: [['campanas', 'Campañas', 'calendar']] },
   { label: 'Planta y logística', tabs: [['balanzas', 'Balanzas', 'scale'], ['transportistas', 'Empresas de transporte', 'truck']] },
+  // Solo admin web (se filtra al renderizar).
+  { label: 'Documentos', tabs: [['codigos', 'Códigos de formato', 'clipboardCheck']] },
 ]
+const ADMIN_TABS = ['codigos']
 const TAB_ICONS = Object.fromEntries(TAB_GROUPS.flatMap(g => g.tabs.map(([key, , icon]) => [key, icon])))
 
 // Fila común de todas las listas: nombre + etiquetas + detalle a la
@@ -100,7 +106,7 @@ function CatalogRow({ title, badges, subtitle, actions, inactive = false, audit 
   )
 }
 
-export default function CatalogosPage() {
+export default function CatalogosPage({ documentosCodigo = [] }) {
   const COOPERATIVE = useCooperative()
   const { webUser } = useAuthStore()
   // Solo el Administrador mantiene la lista de trabajadores certificados (la
@@ -282,7 +288,7 @@ export default function CatalogosPage() {
   const loadPersonnel = () =>
     supabase
       .from('plant_personnel')
-      .select(`id, first_name, last_name, is_active, ${AUDIT_COLUMNS}`)
+      .select(`id, first_name, last_name, dni, funcion, is_active, ${AUDIT_COLUMNS}`)
       .eq('cooperative_id', COOPERATIVE.id)
       .order('first_name')
       .then(handleLoad('personal', setPersonnel))
@@ -577,7 +583,7 @@ export default function CatalogosPage() {
   const openEditPersonal = (person) => {
     setPersonalError('')
     setEditingPersonalId(person.id)
-    setFormPersonal({ first_name: person.first_name ?? '', last_name: person.last_name ?? '' })
+    setFormPersonal({ first_name: person.first_name ?? '', last_name: person.last_name ?? '', dni: person.dni ?? '', funcion: person.funcion ?? '' })
     setModalPersonal(true)
   }
 
@@ -589,7 +595,10 @@ export default function CatalogosPage() {
     }
     setSavingPersonal(true)
     try {
-      const payload = { first_name: formPersonal.first_name.trim(), last_name: formPersonal.last_name.trim() }
+      const payload = {
+        first_name: formPersonal.first_name.trim(), last_name: formPersonal.last_name.trim(),
+        dni: formPersonal.dni.trim() || null, funcion: formPersonal.funcion.trim() || null,
+      }
       if (editingPersonalId) {
         const { error: updErr } = await supabase.from('plant_personnel').update(payload).eq('id', editingPersonalId)
         if (updErr) throw new Error(updErr.message)
@@ -849,6 +858,7 @@ export default function CatalogosPage() {
     campanas: campaigns.length,
     balanzas: balanzas.rows.length,
     transportistas: transportistas.rows.length,
+    codigos: documentosCodigo.length,
   }
 
   // Activos primero; dentro de cada grupo se respeta el orden de la consulta.
@@ -1073,9 +1083,9 @@ export default function CatalogosPage() {
       newLabel: 'Nuevo personal',
       body: () => (
         <>
-          {searchBox('Buscar por nombre')}
+          {searchBox('Buscar por nombre o DNI')}
           {renderList(
-            activeFirst(personnel).filter(p => matches(`${p.first_name} ${p.last_name}`)),
+            activeFirst(personnel).filter(p => matches(`${p.first_name} ${p.last_name} ${p.dni ?? ''}`)),
             'Todavía no hay personal cargado.',
             p => (
               <CatalogRow
@@ -1083,6 +1093,7 @@ export default function CatalogosPage() {
                 audit={p}
                 inactive={!p.is_active}
                 title={`${p.first_name} ${p.last_name}`}
+                subtitle={[p.dni && `DNI ${p.dni}`, p.funcion].filter(Boolean).join(' · ')}
                 actions={<>{editButton(() => openEditPersonal(p))}{toggleButton(p, handleTogglePersonalActive)}</>}
               />
             ),
@@ -1186,7 +1197,17 @@ export default function CatalogosPage() {
     },
   }
 
+  if (isAdmin) {
+    SECTIONS.codigos = {
+      title: 'Códigos de formato',
+      description: 'Se imprimen en los documentos generados.',
+      body: () => <CodigosFormatoSection cooperative={COOPERATIVE} documentos={documentosCodigo} />,
+    }
+  }
   const section = SECTIONS[tab] ?? SECTIONS.clientes
+  const visibleGroups = TAB_GROUPS
+    .map(g => ({ ...g, tabs: g.tabs.filter(([key]) => isAdmin || !ADMIN_TABS.includes(key)) }))
+    .filter(g => g.tabs.length > 0)
 
   return (
     <div>
@@ -1194,7 +1215,7 @@ export default function CatalogosPage() {
 
       <div className="catalog-layout">
       <nav className="catalog-nav" aria-label="Catálogos">
-        {TAB_GROUPS.map(group => (
+        {visibleGroups.map(group => (
           <div key={group.label} className="catalog-nav-group">
             <div className="catalog-nav-label">{group.label}</div>
             {group.tabs.map(([key, label, icon]) => (
@@ -1523,6 +1544,24 @@ export default function CatalogosPage() {
                     value={formPersonal.last_name}
                     onChange={e => setFormPersonal({ ...formPersonal, last_name: e.target.value })}
                   />
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label>DNI</label>
+                  <input
+                    type="text"
+                    value={formPersonal.dni}
+                    onChange={e => setFormPersonal({ ...formPersonal, dni: e.target.value })}
+                  />
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label>Función</label>
+                  <input
+                    type="text"
+                    list="funciones-personal"
+                    value={formPersonal.funcion}
+                    onChange={e => setFormPersonal({ ...formPersonal, funcion: e.target.value })}
+                  />
+                  <datalist id="funciones-personal">{FUNCIONES_PERSONAL.map(f => <option key={f} value={f} />)}</datalist>
                 </div>
               </div>
               {personalError && <p style={{ color: 'var(--danger)', fontSize: 14, margin: '4px 0' }}>{personalError}</p>}

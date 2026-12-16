@@ -3,7 +3,7 @@ import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../config'
 // pendiente de Fase 4 -- todavia vive en el src/ viejo (bucket 3, sin migrar).
 import { loteLabel, loteKg, packagingLabel } from '@panela/core/lib/loteHelpers'
-import { PRINT_STYLES, fmtDate, fmtNum, buildFirmasHTML, quickDocFileName, resolveContainerContext, escapeHtml } from '@panela/core/lib/formatos/shared'
+import { PRINT_STYLES, fmtDate, fmtNum, buildFirmasHTML, quickDocFileName, resolveContainerContext, escapeHtml, codigoFormato, codigoFormatoExcelRows } from '@panela/core/lib/formatos/shared'
 import { getLoteLabel, getLoteLabelLower } from '@panela/core/lib/labels'
 import { fetchRawMaterialInputsForOrder, fetchOrderCertNames } from '@panela/core/lib/formatos/registroTrazabilidad'
 import { fetchControlHigienePersonalCaesData, HYGIENE_CAES_TURNOS, HYGIENE_CAES_ITEMS } from './higienePersonalCaes'
@@ -334,7 +334,8 @@ export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, 
   // 2025") quedaría desactualizado en cuanto CAES revise el papel de
   // nuevo, así que se sacaron en vez de arriesgar un dato viejo.
   const headerTitulo = `TRAZABILIDAD ${esExportacion ? 'EXPORTACIÓN' : 'NACIONAL'}`
-  const headerCodigo = esExportacion ? 'CAESP-CC-PP-BPM-RE-EJT-003' : 'CAESP-PP-BPM-RE-TRA-002'
+  const headerCodigo = codigoFormato(COOPERATIVE, esExportacion ? 'resumen_trazabilidad_exportacion' : 'resumen_trazabilidad_nacional')
+  const codigoCut = codigoFormato(COOPERATIVE, 'control_unidad_transporte')
   const headerArea = 'CONTROL DE CALIDAD'
   const verificacionLimpiezaLabel = COOPERATIVE?.features?.verificacionLimpiezaLabel
     ? `${COOPERATIVE.features.verificacionLimpiezaLabel} (Limpieza)`
@@ -385,7 +386,7 @@ export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, 
   // fecha, igual que el papel real.
   const transporteRow = (control) => `
     <tr><td>${escapeHtml(control.lugar_partida) ?? '—'} → ${escapeHtml(control.lugar_destino) ?? '—'}</td>
-        <td style="font-family:monospace;font-size:9px">CAESP-PP-BPM-RE-CUT-001</td>
+        <td style="font-family:monospace;font-size:9px">${escapeHtml(codigoCut) ?? '—'}</td>
         <td>${fmtDate(control.control_date)}</td>
         <td style="font-size:9px">${escapeHtml(control.guia_remision) ?? '—'}</td></tr>`
 
@@ -449,7 +450,7 @@ export function buildPrintHTMLResumenTrazabilidad(order, containerNumber, data, 
       <tr>
         <td style="padding:6px 8px">
           <div style="font-size:9px;font-weight:700">CÓDIGO:</div>
-          <div style="font-family:monospace;font-size:10px;margin-top:2px">${headerCodigo}</div>
+          <div style="font-family:monospace;font-size:10px;margin-top:2px">${escapeHtml(headerCodigo) ?? '—'}</div>
         </td>
       </tr>
       <tr>
@@ -589,6 +590,7 @@ export function resumenTrazabilidadExcel(order, containerNumber, data) {
   const LOTE_LABEL = getLoteLabel(COOPERATIVE, { sale_type: tipo })
   const aoa = [
     ['RESUMEN DE TRAZABILIDAD', esExportacion ? '(Exportación)' : '(Nacional)'],
+    ...codigoFormatoExcelRows(COOPERATIVE, esExportacion ? 'resumen_trazabilidad_exportacion' : 'resumen_trazabilidad_nacional'),
     ['Cliente:', order?.plant_clients?.name ?? ''],
     ...(esExportacion ? [['Contenedor:', container?.container_number ?? order?.internal_container_number ?? '']] : []),
     ['N° de Venta:', order?.sale_number ?? ''],
@@ -623,7 +625,7 @@ export function resumenTrazabilidadExcel(order, containerNumber, data) {
     ['Tramo', 'Código de Control', 'Fecha', 'N° Guía de Transporte'],
     ['Materia prima (centro de proceso → planta de envasado)', '', '', materiaPrimaGuias.map(g => g.guia_remision).join(', ')],
     ...(transportControls ?? []).map(c => [
-      `${c.lugar_partida ?? '—'} → ${c.lugar_destino ?? '—'}`, 'CAESP-PP-BPM-RE-CUT-001', c.control_date ?? '', c.guia_remision ?? '',
+      `${c.lugar_partida ?? '—'} → ${c.lugar_destino ?? '—'}`, codigoFormato(COOPERATIVE, 'control_unidad_transporte') ?? '', c.control_date ?? '', c.guia_remision ?? '',
     ]),
     ['Temperatura al cargar (°C) [informativo]', despachoTemperaturaC ?? ''],
     ['Humedad relativa al cargar (%) [informativo]', despachoHumedadPct ?? ''],

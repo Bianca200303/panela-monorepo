@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@panela/core/lib/supabase'
 import { COOPERATIVE } from '../lib/config'
 import { useAuthStore } from '@panela/core/store/authStore'
-import { loadFormConfigs, loadProcessingLimits, loadKgPerQuintal } from '@panela/core/lib/formConfig'
+import { loadProcessingLimits, loadKgPerQuintal } from '@panela/core/lib/formConfig'
 import DynamicForm from '@panela/core/components/DynamicForm'
 import { toast } from '@panela/core/lib/toast'
 import { trackAction } from '@panela/core/lib/usage'
@@ -36,7 +36,6 @@ import { QUICK_DOCS, FIELD_DOCS } from '../lib/formatos'
 const STOCK_PAGE_SIZE = 30
 
 
-// Labels para tipos de checklist (se cargan dinámicamente desde form_configurations)
 // ─── Generación de códigos ───────────────────────────────────────────────────
 
 async function generateOrderCode() {
@@ -134,7 +133,6 @@ export default function OrdenesPage() {
   const [formLote, setFormLote]   = useState(emptyFormLote)
   const [loteCertIds, setLoteCertIds]       = useState([])
   const [availableCerts, setAvailableCerts] = useState([])
-  const [shelfLifeConfig, setShelfLifeConfig] = useState([])
   // Checkbox opcional: asignar la marca tipeada a mano como marca fija del
   // producto genérico elegido (nunca automático, siempre a pedido).
   const [assignBrandToProduct, setAssignBrandToProduct] = useState(false)
@@ -185,10 +183,6 @@ export default function OrdenesPage() {
       .eq('is_active', true)
       .order('name')
       .then(({ data }) => setAvailableCerts(data ?? []))
-    // Cargar configs dinámicamente
-    loadFormConfigs(COOPERATIVE, ['shelf_life_config']).then(configs => {
-      setShelfLifeConfig(configs.shelf_life_config ?? [])
-    })
     loadProcessingLimits(COOPERATIVE).then(setProcessingLimits)
     loadKgPerQuintal(COOPERATIVE).then(setKgPerQuintal)
     loadBrands()
@@ -508,19 +502,19 @@ ${BUNQUE_ALLOCATIONS_SELECT}
 
   // ── Crear orden ─────────────────────────────────────────────────────────────
 
-  // Calcula el año de vencimiento según config de vida útil (solo se ingresa
-  // el año -- se guarda como 31 de diciembre de ese año, "vence en el año X").
+  // Sugiere la fecha de vencimiento según config de vida útil. El campo es
+  // texto libre (punto 9 Norandino): se devuelve "DD/MM/YYYY" y el usuario
+  // puede dejar solo el año o escribir lo que corresponda.
   // Las excepciones (overrides) matchean por texto contra una descripción del
   // empaque (ej. "saco 50 kg"), armada desde los campos estructurados nuevos.
   const calcBestBeforeDate = (packagingType, packagingKg) => {
-    const defaultMonths = shelfLifeConfig.find(f => f.key === 'default_months')?.default ?? 18
-    const overrides     = shelfLifeConfig.find(f => f.key === 'overrides')?.default ?? []
+    const { defaultMonths, overrides } = COOPERATIVE.parametros.vidaUtil
     const desc = `${packagingType ?? ''} ${packagingKg ?? ''} kg`.toLowerCase()
     const match = overrides.find(o => desc.includes(o.presentation_contains.toLowerCase()))
     const months = match ? match.months : defaultMonths
     const date = new Date()
     date.setMonth(date.getMonth() + months)
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
   }
 
   const handleCreateOrder = async () => {
@@ -699,7 +693,7 @@ ${BUNQUE_ALLOCATIONS_SELECT}
           packaging_kg:          pKg,
           product_catalog_id:    formLote.product_catalog_id || null,
           description:           formLote.description.trim() || null,
-          best_before_date:      formLote.best_before_date || null,
+          best_before_date:      formLote.best_before_date.trim() || null,
           pallet_count:          formLote.pallet_count ? parseInt(formLote.pallet_count) : null,
           status:                'pendiente_homogenizado',
           cooperative_id:        COOPERATIVE.id,
@@ -795,7 +789,7 @@ ${BUNQUE_ALLOCATIONS_SELECT}
           packaging_kg:         pKg,
           product_catalog_id:   formEditLote.product_catalog_id || null,
           description:          formEditLote.description.trim() || null,
-          best_before_date:     formEditLote.best_before_date || null,
+          best_before_date:     formEditLote.best_before_date.trim() || null,
           pallet_count:         formEditLote.pallet_count ? parseInt(formEditLote.pallet_count) : null,
         })
         .eq('id', modalEditLote.id)
@@ -1142,8 +1136,8 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                   <label>Mercado destino *</label>
                   <input
                     type="text"
+                    placeholder="Ej: Francia"
                     list="mercados-list"
-                    placeholder="Ej: Alemania, EE.UU., Francia..."
                     value={formOrden.market}
                     onChange={e => setFormOrden({ ...formOrden, market: e.target.value })}
                   />
@@ -1209,7 +1203,7 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                   <label>Número de venta</label>
                   <input
                     type="text"
-                    placeholder="Ej: VTA-2026-001"
+                    placeholder="Ej: VS 2613"
                     value={formOrden.sale_number}
                     onChange={e => setFormOrden({ ...formOrden, sale_number: e.target.value })}
                   />
@@ -1219,7 +1213,7 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                 <label>Número de orden de producción</label>
                 <input
                   type="text"
-                  placeholder="Ej: dado por el cliente"
+                  placeholder="Ej: 13"
                   value={formOrden.client_order_number}
                   onChange={e => setFormOrden({ ...formOrden, client_order_number: e.target.value })}
                   aria-invalid={!!dupCreateMsg}
@@ -1231,13 +1225,10 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                 <label>Contenedor N° (opcional)</label>
                 <input
                   type="text"
-                  placeholder="Código interno de la cooperativa"
+                  placeholder="Ej: C24-25"
                   value={formOrden.internal_container_number}
                   onChange={e => setFormOrden({ ...formOrden, internal_container_number: e.target.value })}
                 />
-                <p className="muted small" style={{ margin: '4px 0 0' }}>
-                  Sale impreso en los documentos de planta (no es la serie del contenedor físico).
-                </p>
               </div>
               <div style={{ marginTop: 12, fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                 Fechas del flujo
@@ -1301,7 +1292,6 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                 <label>Correlativo</label>
                 <input
                   type="text"
-                  placeholder="Opcional — puede tener letras o números"
                   value={formCliente.code}
                   onChange={e => setFormCliente({ ...formCliente, code: e.target.value })}
                 />
@@ -1342,8 +1332,8 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                   <label>Mercado destino *</label>
                   <input
                     type="text"
+                    placeholder="Ej: Francia"
                     list="mercados-edit-list"
-                    placeholder="Ej: Alemania, EE.UU., Francia..."
                     value={formEditOrden.market}
                     onChange={e => setFormEditOrden({ ...formEditOrden, market: e.target.value })}
                   />
@@ -1408,7 +1398,7 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                   <label>Número de venta</label>
                   <input
                     type="text"
-                    placeholder="Ej: VTA-2026-001"
+                    placeholder="Ej: VS 2613"
                     value={formEditOrden.sale_number}
                     onChange={e => setFormEditOrden({ ...formEditOrden, sale_number: e.target.value })}
                   />
@@ -1417,6 +1407,7 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                   <label>Número de orden de producción</label>
                   <input
                     type="text"
+                    placeholder="Ej: 13"
                     value={formEditOrden.client_order_number}
                     onChange={e => setFormEditOrden({ ...formEditOrden, client_order_number: e.target.value })}
                     aria-invalid={!!dupEditMsg}
@@ -1429,13 +1420,10 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                 <label>Contenedor N° (opcional)</label>
                 <input
                   type="text"
-                  placeholder="Código interno de la cooperativa"
+                  placeholder="Ej: C24-25"
                   value={formEditOrden.internal_container_number}
                   onChange={e => setFormEditOrden({ ...formEditOrden, internal_container_number: e.target.value })}
                 />
-                <p className="muted small" style={{ margin: '4px 0 0' }}>
-                  Sale impreso en los documentos de planta (no es la serie del contenedor físico).
-                </p>
               </div>
               <div style={{ marginTop: 12, fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                 Fechas del flujo
@@ -1604,19 +1592,12 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                   </strong>
                 </p>
               )}
-              <div className="field" style={{ marginTop: 8 }}>
-                <label>Descripción del {LOTE_LABEL_LOWER}</label>
-                <input
-                  type="text"
-                  placeholder="Ej: Panela orgánica en polvo para Ethiquable"
-                  value={formLote.description}
-                  onChange={e => setFormLote({ ...formLote, description: e.target.value })}
-                />
-              </div>
               <div className="grid two" style={{ gap: 8, marginTop: 8 }}>
                 <div className="field" style={{ margin: 0 }}>
                   <label>Fecha de vencimiento</label>
-                  <DateInput
+                  <input
+                    type="text"
+                    placeholder="Ej: 2030"
                     value={formLote.best_before_date}
                     onChange={e => setFormLote({ ...formLote, best_before_date: e.target.value })}
                   />
@@ -1798,19 +1779,12 @@ ${BUNQUE_ALLOCATIONS_SELECT}
                   </strong>
                 </p>
               )}
-              <div className="field" style={{ marginTop: 8 }}>
-                <label>Descripción del {LOTE_LABEL_LOWER}</label>
-                <input
-                  type="text"
-                  placeholder="Ej: Panela orgánica en polvo para Ethiquable"
-                  value={formEditLote.description}
-                  onChange={e => setFormEditLote({ ...formEditLote, description: e.target.value })}
-                />
-              </div>
               <div className="grid two" style={{ gap: 8, marginTop: 8 }}>
                 <div className="field" style={{ margin: 0 }}>
                   <label>Fecha de vencimiento</label>
-                  <DateInput
+                  <input
+                    type="text"
+                    placeholder="Ej: 2030"
                     value={formEditLote.best_before_date}
                     onChange={e => setFormEditLote({ ...formEditLote, best_before_date: e.target.value })}
                   />

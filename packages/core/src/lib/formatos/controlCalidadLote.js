@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx'
 import { loteLabel } from '../loteHelpers'
-import { PRINT_STYLES, fmtNum, buildFirmasHTML, buildOrdenHeaderHTML, quickDocFileName, escapeHtml, containerExcelRows } from './shared'
+import { PRINT_STYLES, fmtNum, buildFirmasHTML, buildOrdenHeaderHTML, quickDocFileName, escapeHtml, containerExcelRows, codigoFormatoExcelRows } from './shared'
 import { getLoteLabel } from '../labels'
 import { fetchOrderCertNames } from './registroTrazabilidad'
 
@@ -102,7 +102,7 @@ export function buildPrintHTMLControlCalidadLote(cooperative, order, containerNu
   </style>
 </head>
 <body>
-  ${buildOrdenHeaderHTML(cooperative, order, certText, formatTitle)}
+  ${buildOrdenHeaderHTML(cooperative, order, certText, formatTitle, 'control_calidad_lote')}
 
   <table class="formato-table">
     <thead>
@@ -144,6 +144,7 @@ export function controlCalidadLoteExcel(cooperative, order, containerNumber, { r
   const certText = certNames?.length > 0 ? certNames.join(' - ').toUpperCase() : ''
   const aoa = [
     [getFormatTitleControlCalidadLote(cooperative)],
+    ...codigoFormatoExcelRows(cooperative, 'control_calidad_lote'),
     ...containerExcelRows(order),
     ['Producto:', order?.product ?? ''],
     ['Cliente:', order?.plant_clients?.name ?? ''],

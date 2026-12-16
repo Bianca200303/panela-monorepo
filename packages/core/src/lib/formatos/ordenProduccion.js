@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx'
 import { loteLabel, loteKg } from '../loteHelpers'
-import { PRINT_STYLES, fmtNum, buildFirmasHTML, buildOrdenHeaderHTML, quickDocFileName, containerExcelRows } from './shared'
+import { PRINT_STYLES, fmtNum, buildFirmasHTML, buildOrdenHeaderHTML, quickDocFileName, containerExcelRows, escapeHtml, codigoFormatoExcelRows } from './shared'
 import { getLoteLabel } from '../labels'
 import { fetchOrderCertNames } from './registroTrazabilidad'
 
@@ -17,8 +17,10 @@ export async function fetchOrdenProduccionData(order, kgPerQuintal) {
   const certNames = await fetchOrderCertNames(order.id)
   const rows = (order.plant_production_batches ?? []).map(b => ({
     lote: loteLabel(b),
-    vencimientoYear: b.best_before_date ? b.best_before_date.slice(0, 4) : null,
-    description: b.description || null,
+    vencimiento: b.best_before_date || null, // texto libre, se imprime tal cual
+    // Producto del catálogo; la descripción libre del lote queda solo como
+    // respaldo (Norandino ya no la pide al crear el lote).
+    description: b.plant_product_catalog?.description || b.description || null,
     cajas: b.boxes_count,
     bolsas: b.packaging_type === 'bolsa' ? b.packaging_count : null,
     sacos: b.packaging_type === 'saco' ? b.packaging_count : null,
@@ -39,7 +41,7 @@ export function buildPrintHTMLOrdenProduccion(cooperative, order, containerNumbe
   const bodyRows = rows.map(r => `
     <tr>
       <td style="white-space:nowrap">${r.lote}</td>
-      <td style="text-align:center">${r.vencimientoYear ?? '—'}</td>
+      <td style="text-align:center">${r.vencimiento ? escapeHtml(r.vencimiento) : '—'}</td>
       <td>${r.description ?? '—'}</td>
       <td style="text-align:right">${r.cajas ?? '—'}</td>
       <td style="text-align:right">${r.bolsas ?? '—'}</td>
@@ -94,7 +96,7 @@ export function buildPrintHTMLOrdenProduccion(cooperative, order, containerNumbe
   <style>${PRINT_STYLES}</style>
 </head>
 <body>
-  ${buildOrdenHeaderHTML(cooperative, order, certText, FORMAT_TITLE_ORDEN_PRODUCCION)}
+  ${buildOrdenHeaderHTML(cooperative, order, certText, FORMAT_TITLE_ORDEN_PRODUCCION, 'orden_produccion')}
 
   <table class="formato-table">
     <thead>
@@ -149,6 +151,7 @@ export function ordenProduccionExcel(cooperative, order, containerNumber, { rows
 
   const aoa = [
     ['ORDEN DE PRODUCCIÓN'],
+    ...codigoFormatoExcelRows(cooperative, 'orden_produccion'),
     ...containerExcelRows(order),
     ['Producto:', order?.product ?? ''],
     ['Cliente:', order?.plant_clients?.name ?? ''],
@@ -162,7 +165,7 @@ export function ordenProduccionExcel(cooperative, order, containerNumber, { rows
     [`Nro ${LOTE_LABEL}`, 'Fecha Vencimiento', 'Descripción', 'Cajas', 'Bolsas', 'Sacos', ...(hasPallets ? ['Pallet'] : [])],
   ]
   for (const r of rows) {
-    aoa.push([r.lote, r.vencimientoYear ?? '', r.description ?? '', r.cajas ?? '', r.bolsas ?? '', r.sacos ?? '', ...(hasPallets ? [r.pallet ?? ''] : [])])
+    aoa.push([r.lote, r.vencimiento ?? '', r.description ?? '', r.cajas ?? '', r.bolsas ?? '', r.sacos ?? '', ...(hasPallets ? [r.pallet ?? ''] : [])])
   }
   aoa.push([
     'Totales:', '', '',
