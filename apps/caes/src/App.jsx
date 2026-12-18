@@ -12,6 +12,7 @@ import BunquesPage from '@panela/core/pages/BunquesPage'
 import ReportesPage from '@panela/core/pages/ReportesPage'
 import CuposProduccionPage from '@panela/core/pages/CuposProduccionPage'
 import EmptyState from '@panela/core/components/EmptyState'
+import SplashScreen from '@panela/core/components/SplashScreen'
 import HigienePersonalCaesPage from './pages/HigienePersonalCaesPage'
 import LimpiezaGeneralPage from './pages/LimpiezaGeneralPage'
 import CloroResidualCaesPage from './pages/CloroResidualCaesPage'
@@ -31,7 +32,7 @@ import VerificacionLimpiezaPage from '@panela/core/pages/VerificacionLimpiezaPag
 
 function ProtectedRoute({ children }) {
   const { session, webUser, loading } = useAuthStore()
-  if (loading || (session && !webUser)) return <div className="container" style={{ marginTop: 40 }}>Cargando...</div>
+  if (loading || (session && !webUser)) return <SplashScreen logo={COOPERATIVE.logo} name={COOPERATIVE.name} />
   if (!session) return <Navigate to="/login" replace />
   return children
 }

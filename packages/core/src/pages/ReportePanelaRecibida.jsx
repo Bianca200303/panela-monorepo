@@ -1,14 +1,16 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
 import { useCooperative } from '../lib/cooperativeContext'
 import { CERT_OPTIONS, certTokens } from '../lib/certStatus'
 import SearchFilterBar from '../components/SearchFilterBar'
 import { SkeletonList } from '../components/Skeleton'
 import ErrorState from '../components/ErrorState'
+import Icon from '../components/Icon'
+import { exportTableToExcel } from '../lib/excelExport'
 
 // Reporte de panela recibida: una fila por lote recepcionado (exit_reception_items),
 // filtrable por fecha de recepción, GR, módulo, productor y certificación, con
-// totales de kg al pie. Solo en pantalla.
+// subtotal por GR y totales al pie; descargable en Excel (lo filtrado).
 
 function localDay(ts) {
   if (!ts) return ''
@@ -71,6 +73,7 @@ export default function ReportePanelaRecibida() {
         const prod = pb?.producers
         flat.push({
           id:          ri.id,
+          receptionId: r.id,
           day:         localDay(r.received_at),
           gr:          r.exit_registrations?.document_number ?? '',
           comprobante: ri.exit_items?.item_document_number ?? pb?.batch_code ?? '',
@@ -116,7 +119,21 @@ export default function ReportePanelaRecibida() {
     enviado:  t.enviado + r.enviado,
     recibido: t.recibido + r.recibido,
   }), { sacos: 0, enviado: 0, recibido: 0 }), [filtered])
-  const totalGr  = new Set(filtered.map(r => r.gr || `sin-gr-${r.day}`)).size
+  // Lotes agrupados por GR (una recepción = una GR), en el orden de la lista.
+  const grupos = useMemo(() => {
+    const map = new Map()
+    for (const r of filtered) {
+      const key = r.gr || `sin-gr-${r.receptionId}`
+      if (!map.has(key)) map.set(key, { key, gr: r.gr, rows: [], sacos: 0, enviado: 0, recibido: 0 })
+      const g = map.get(key)
+      g.rows.push(r)
+      g.sacos += r.sacos
+      g.enviado += r.enviado
+      g.recibido += r.recibido
+    }
+    return [...map.values()]
+  }, [filtered])
+  const totalGr  = grupos.length
   const totalDif = totals.recibido - totals.enviado
 
   function setQuickRange(days) {
@@ -131,6 +148,35 @@ export default function ReportePanelaRecibida() {
 
   const filtersActive = search.trim() !== '' || dateFrom !== '' || dateTo !== '' || modulo !== '' || cert !== ''
   const colCount = showCert ? 11 : 10
+
+  function handleExport() {
+    const sub = g => ({ _sub: true, gr: g.gr, lotes: g.rows.length, sacos: g.sacos, enviado: g.enviado, recibido: g.recibido })
+    const rowsXls = [
+      ...grupos.flatMap(g => [...g.rows, sub(g)]),
+      { _total: true, lotes: filtered.length, sacos: totals.sacos, enviado: totals.enviado, recibido: totals.recibido },
+    ]
+    const num = n => Math.round(n * 100) / 100
+    const columns = [
+      { label: 'F. recepción', value: r => r._sub || r._total ? '' : formatDay(r.day) },
+      { label: 'GR', value: r => r._total ? 'TOTAL' : r._sub ? `Subtotal GR ${r.gr || 'sin GR'}` : (r.gr || 'Sin GR') },
+      { label: 'Comprobante', value: r => r._sub || r._total ? `${r.lotes} lote(s)` : r.comprobante },
+      { label: 'Productor', value: r => r.productor ?? '' },
+      { label: 'DNI', value: r => r.dni ?? '' },
+      { label: 'Módulo', value: r => r.modulo ?? '' },
+      { label: 'Parcela', value: r => r.parcela ?? '' },
+      ...(showCert ? [{ label: 'Certificación', value: r => r.cert ?? '' }] : []),
+      { label: 'Sacos', value: r => r.sacos },
+      { label: 'Enviado (kg)', value: r => num(r.enviado) },
+      { label: 'Recibido (kg)', value: r => num(r.recibido) },
+    ]
+    const rango = dateFrom || dateTo ? ` ${dateFrom ? formatDay(dateFrom) : '…'} al ${dateTo ? formatDay(dateTo) : '…'}` : ''
+    exportTableToExcel({
+      fileName: `Panela recibida${rango}${filtersActive ? ' (filtrado)' : ''}`,
+      sheetName: 'Panela recibida',
+      columns,
+      rows: rowsXls,
+    })
+  }
 
   return (
     <div>
@@ -175,6 +221,14 @@ export default function ReportePanelaRecibida() {
             <div><strong style={{ fontSize: 18 }}>{totalGr}</strong> GR</div>
             <div><strong style={{ fontSize: 18 }}>{filtered.length}</strong> lotes</div>
             <div><strong style={{ fontSize: 18 }}>{totals.sacos}</strong> sacos</div>
+            <button
+              className="btn small outline"
+              style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              onClick={handleExport}
+              disabled={filtered.length === 0}
+            >
+              <Icon name="download" size={15} /> Exportar Excel
+            </button>
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table className="table small">
@@ -199,7 +253,8 @@ export default function ReportePanelaRecibida() {
                     {filtersActive ? 'Ninguna recepción coincide con el filtro.' : 'Aún no hay recepciones.'}
                   </td></tr>
                 )}
-                {filtered.map(r => {
+                {grupos.map(g => (<Fragment key={g.key}>
+                {g.rows.map(r => {
                   const dif = r.recibido - r.enviado
                   return (
                     <tr key={r.id}>
@@ -219,6 +274,16 @@ export default function ReportePanelaRecibida() {
                     </tr>
                   )
                 })}
+                <tr style={{ fontWeight: 600, background: 'var(--primary-bg)' }}>
+                  <td colSpan={colCount - 3}>
+                    Subtotal {g.gr ? `GR ${g.gr}` : 'sin GR'}
+                    <span className="small" style={{ fontWeight: 400, marginLeft: 8 }}>{g.rows.length} lote{g.rows.length === 1 ? '' : 's'}</span>
+                  </td>
+                  <td style={{ textAlign: 'right' }}>{g.sacos}</td>
+                  <td style={{ textAlign: 'right' }}>{kg(g.enviado)}</td>
+                  <td style={{ textAlign: 'right' }}>{kg(g.recibido)}</td>
+                </tr>
+                </Fragment>))}
               </tbody>
               {filtered.length > 0 && (
                 <tfoot>

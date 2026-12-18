@@ -836,3 +836,28 @@ h3 { margin: 0 0 14px; font-size: 16px; }
 
 /* Aviso de validación directo debajo de un campo */
 .field-error { color: var(--danger); font-size: 12px; font-weight: 600; }
+
+/* Pantalla de carga inicial (SplashScreen.jsx) */
+.splash {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+  background: #fff;
+  animation: splash-in .3s ease-out;
+}
+.splash-logo { width: 160px; max-width: 45vw; height: auto; }
+.splash-bar {
+  position: relative; overflow: hidden;
+  width: 200px; max-width: 60vw; height: 4px; border-radius: 999px;
+  background: var(--primary-bg-strong);
+}
+.splash-bar span {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 40%;
+  border-radius: 999px; background: var(--primary);
+  animation: splash-bar 1.2s ease-in-out infinite;
+}
+@keyframes splash-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes splash-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .splash { animation: none; }
+  .splash-bar span { animation-duration: 2.4s; }
+}
